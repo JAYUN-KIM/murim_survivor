@@ -1,0 +1,41 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 868cbc197e88ea447ad8608c8528f81d, type: 3}
+  m_Name: CombatSettings
+  m_EditorClassIdentifier: Assembly-CSharp::Murim.Combat.CombatSettings
+  killGoal: 100
+  spawnRateStart: 0.4
+  spawnRateGrowth: 0.0025
+  groupMin: 2
+  groupMax: 5
+  maxAlive: 90
+  spawnDistanceMin: 16
+  spawnDistanceMax: 26
+  enemyHp: 20
+  enemyHpGrowthPerMinute: 0.15
+  enemySpeed: 4.2
+  contactDamage: 8
+  fastEnemyStartTime: 60
+  fastEnemyChance: 0.25
+  playerMaxHp: 100
+  invulnerableTime: 0.6
+  xpBase: 5
+  xpGrowth: 4
+  xpMultiplier: 1
+  magnetRadius: 2.5
+  choicesPerLevel: 3
+  slashDamage: 20
+  slashRange: 3
+  slashArc: 120
+  slashKnockback: 3
+  burstDamageMultiplier: 2
+  burstKnockback: 9
