@@ -15,7 +15,6 @@ namespace Murim.Combat
     {
         public CombatSettings settings;
         public PlayerMotor motor;
-        public Momentum momentum;
         public PlayerHealth health;
         public Experience experience;
         public PlayerVisual visual;
@@ -67,9 +66,9 @@ namespace Murim.Combat
 
         static readonly Swing[] BaseCombo =
         {
-            S("Slash1", 120f, 1.0f),
-            S("Slash2", 140f, 1.1f),
-            S("Slash3", 360f, 1.8f, time: 1.45f, range: 1.15f, kb: 2.6f, spin: true, hitAt: 0.42f),
+            S("Atk_B1", 120f, 1.0f, hitAt: 0.46f),
+            S("Atk_B2", 140f, 1.1f, hitAt: 0.46f),
+            S("Atk_B3", 360f, 1.8f, time: 1.45f, range: 1.15f, kb: 2.6f, spin: true, hitAt: 0.42f),
         };
         // 화산 매화검법: 짧고 날카로운 4타 + 휘돌아 2연속 베기 (한손검)
         static readonly Swing[] HwasanCombo =
@@ -141,8 +140,6 @@ namespace Murim.Combat
             motor.Landed += OnLanded;
             motor.Respawned += ResetCombo;
             experience.LevelUp += OnLevelUp;
-            Enemy.Killed += OnEnemyKilled;
-            if (health != null) health.Hurt += OnHurt;
         }
 
         void OnDisable()
@@ -150,8 +147,6 @@ namespace Murim.Combat
             motor.Landed -= OnLanded;
             motor.Respawned -= ResetCombo;
             experience.LevelUp -= OnLevelUp;
-            Enemy.Killed -= OnEnemyKilled;
-            if (health != null) health.Hurt -= OnHurt;
         }
 
         /// <summary>연환을 1타부터 다시 (처음 위치로 돌아갈 때)</summary>
@@ -164,8 +159,6 @@ namespace Murim.Combat
             Flow = 0;
         }
 
-        void OnEnemyKilled(Enemy e) { if (momentum != null) momentum.OnAirKill(); }
-        void OnHurt() { if (momentum != null) momentum.Lose(momentum.settings.hitLoss); }
 
         void Start()
         {
@@ -199,10 +192,10 @@ namespace Murim.Combat
         public int Level(SkillId id) => Levels[(int)id];
 
         // ------------------------------------------------------------------ 수치
-        /// <summary>기세에 따른 위력 배율</summary>
-        public float Power => momentum != null ? momentum.PowerMultiplier : 1f;
-        /// <summary>기세에 따른 범위 배율</summary>
-        public float Area => momentum != null ? momentum.AreaMultiplier : 1f;
+        /// <summary>위력 배율 (예전 기세 자리. 지금은 늘 1)</summary>
+        public float Power => 1f;
+        /// <summary>범위 배율 (예전 기세 자리. 지금은 늘 1)</summary>
+        public float Area => 1f;
 
         float FlowMul => 1f + 0.06f * Flow;
         /// <summary>휘두르는 속도 배율 (문파 × 쾌속 × 무당 흐름)</summary>
@@ -420,7 +413,6 @@ namespace Murim.Combat
                 HitArc(transform.position, swingDir, r, 360f, Damage * 0.4f * (1f + 0.2f * (flowLv - 1)), 2f, null);
                 SlashEffect.Spawn(transform.position + Vector3.up * 0.3f, swingDir, r, 360f, PathColor, fxMaterial, 0.28f);
             }
-            if (isLast && hits > 0 && momentum != null) momentum.Add("연환 마무리", momentum.settings.comboFinisher);
         }
 
         void Shockwave(Vector3 at, float radius, float damage, float knockback)
@@ -468,13 +460,13 @@ namespace Murim.Combat
                 plunging = false;
                 int lv = Level(SkillId.JongnamPlunge);
                 Shockwave(info.position, 3.6f * (1f + 0.2f * (lv - 1)) * Area, Damage * 2f * (1f + 0.2f * (lv - 1)), 10f);
-                Swung?.Invoke(Path == SwordPath.Jongnam ? "Atk_J3" : "Slash3", 0.3f, 0.05f);
+                Swung?.Invoke(Path == SwordPath.Jongnam ? "Atk_J3" : "Atk_B3", 0.3f, 0.05f);
             }
             if (!info.enhanced || Level(SkillId.FallingFlower) <= 0) return;
             LastBurstHits = HitArc(info.position, transform.forward, BurstRadius, 360f, BurstDamage, BurstKnockback, null);
             SlashEffect.Spawn(info.position + Vector3.up * 0.4f, transform.forward, BurstRadius, 360f, BurstColor, fxMaterial, 0.3f);
             BurstCount++;
-            Swung?.Invoke(Path == SwordPath.Jongnam ? "Atk_J3" : "Slash3", 0.35f, 0.05f);
+            Swung?.Invoke(Path == SwordPath.Jongnam ? "Atk_J3" : "Atk_B3", 0.35f, 0.05f);
         }
 
         // ------------------------------------------------------------------ 비연섬

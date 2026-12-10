@@ -12,8 +12,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "Source", "UAL1_Standard.fbx")
 sys.path.insert(0, HERE)
 import importlib
-import player_outfit as PO  # 주인공 옷차림 2판·흔들림 뼈·경공 도약
+import player_outfit as PO  # 주인공 옷차림 2판·흔들림 뼈
 importlib.reload(PO)
+import anim_author as AA  # 주인공 전용 동작: 경공 도약·체공·벽 달려 오르기 (발 IK로 굽는다)
+importlib.reload(AA)
+import sword_author as SA  # 주인공 검법 12동작: 칼 궤적을 직접 설계해 굽는다 (예전 Mixamo 잘라 쓰기 대신)
+importlib.reload(SA)
 os.makedirs(OUT, exist_ok=True)
 
 # Unity에서 쓸 동작만 남기고 이름을 짧게 바꾼다
@@ -542,12 +546,6 @@ def make_custom_actions(arm):
         ("upperarm_l", AX, 48), ("upperarm_r", AX, 48),
         ("lowerarm_l", AX, -15), ("lowerarm_r", AX, -15),
     ], steady={"upperarm_l": 0.7, "upperarm_r": 0.7, "lowerarm_l": 0.6, "lowerarm_r": 0.6})
-    # 미끄러지기: 깊게 웅크린 착지 자세에서 왼다리를 앞으로 뻗고 상체를 젖히며, 검 든 오른팔은 뒤로
-    derive(arm, "Slide_Loop", "Jump_Land", [10, 10], [
-        ("spine_01", AX, -16), ("neck_01", AX, 10),
-        ("thigh_l", AX, -30), ("calf_l", AX, -60),
-        ("upperarm_r", AX, 45), ("upperarm_l", AX, -35),
-    ])
 
 
 def load_rig(with_mixamo=True):
@@ -728,10 +726,11 @@ def make_body(B, pal, enemy):
 
 
 def export(name, pal_fn, enemy):
-    arm = load_rig(with_mixamo=not enemy)  # 적은 Mixamo 검 동작이 필요 없다
+    arm = load_rig(with_mixamo=False)
     if not enemy:
-        # 주인공: 경공 도약 동작, 옷자락·머리띠·옆머리 흔들림 뼈, 기준 그림 옷차림 (player_outfit.py)
-        PO.make_leap_action(arm, _rotate_about_joint, _set_action)
+        # 주인공: 경공 도약·체공·벽 달려 오르기, 검법, 옷자락·머리띠·옆머리 흔들림 뼈, 기준 그림 옷차림 (player_outfit.py)
+        AA.make_player_actions(arm)
+        SA.make_sword_actions(arm, os.path.dirname(OUT))
         PO.add_spring_bones(arm)
     pal = pal_fn()  # 재질은 씬을 비운 뒤에 만들어야 한다
     B = Builder(arm)
@@ -785,6 +784,7 @@ def PLAYER(): return {  # 색은 기준 그림(흰 도포·청회색 단·검은
     "skin": mat("Skin", (0.93, 0.78, 0.65)),
     "hair": mat("Hair", (0.05, 0.05, 0.06)),
     "eye": mat("Eye_Dark", (0.10, 0.07, 0.05)),
+    "eye_white": mat("Eye_White", (0.90, 0.88, 0.84)),
     "mouth": mat("Mouth", (0.62, 0.36, 0.32)),
     "steel": mat("Steel", (0.86, 0.88, 0.93), rough=0.22, metal=0.55),
     "brass": mat("Brass", (0.80, 0.62, 0.25), rough=0.4, metal=0.7),

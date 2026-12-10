@@ -6,9 +6,10 @@ namespace Murim.Movement
     /// <summary>
     /// 이동 상태 → 애니메이터 상태. 상태 이름은 CharacterAnimationSetup이 만드는 Player.controller와 맞춘다.
     /// 0층: Locomotion(대기·조깅·질주), Takeoff(제자리 도약), Air(상승 웅크림↔하강, VertSpeed로 섞음),
-    ///      Flip(공중 대시·벽 점프 공중제비), Climb, Mantle, LandSoft, LandHard, Slide, Death
+    ///      Leap(경공 도약: 준비→박차 오름), Float(경공 도약 뒤 천천히 내려오기),
+    ///      Flip(공중 대시·벽 점프 공중제비), Climb(벽 달려 오르기), Mantle, LandSoft, LandHard, Death
     ///      Locomotion은 과속(12.5 m/s 이상)이면 전용 경공 달리기로 넘어간다
-    /// 1층(상체): Empty, Slash1~6, Atk_*(Mixamo에서 옮겨 온 문파 검법), Hit
+    /// 1층(상체): Empty, Slash1~6, Atk_*(Blender에서 칼 궤적을 직접 설계한 문파 검법), Hit
     /// 2층(온몸 베기): 같은 Atk_* 동작을 다리까지. 서 있을수록 비중이 커져 발을 디디고 베는 자세가 나온다
     /// 검 동작은 "칼이 가장 빠른 순간"이 판정 시각과 겹치도록 재생 속도와 시작 지점을 맞춘다 (Resources/AttackClips.txt)
     /// 달리며 착지할 때는 착지 동작 대신 PlayerVisual의 몸 눌림만 쓰고 달리기 동작을 끊지 않는다.
@@ -28,6 +29,11 @@ namespace Murim.Movement
         static readonly int LocoMulId = Animator.StringToHash("LocoMul");
         static readonly int VertId = Animator.StringToHash("VertSpeed");
         static readonly int AttackSpeedId = Animator.StringToHash("AttackSpeed");
+        static readonly int ClimbMulId = Animator.StringToHash("ClimbMul");
+        // anim_author.py와 맞출 것: Qinggong_Leap은 0.17초에 가장 깊이 웅크리고 0.2초에 박찬다,
+        // Wall_Run_Loop는 2걸음(20프레임)에 몸이 2 m 오르는 동작 = 3 m/s
+        const float LeapDriveTime = 0.2f;
+        const float WallRunClipSpeed = 3f;
         // Blender에서 구운 연환 동작 길이 (초, 30fps): Slash_1·4 12프레임, Slash_2·5 12프레임, Slash_3·6 18프레임 (4~6은 양손)
         static readonly float[] SlashClipLength = { 11f / 30f, 11f / 30f, 17f / 30f, 11f / 30f, 11f / 30f, 17f / 30f };
         [Tooltip("검 동작을 이보다 빨리 돌리지 않는다. 넘치면 준비 동작 앞부분을 건너뛴다")] public float maxAttackSpeed = 1.8f;
@@ -38,6 +44,21 @@ namespace Murim.Movement
         float fullWeight;
         /// <summary>지금 휘두르는 검 동작 이름 (자동 점검용)</summary>
         public string LastAttack { get; private set; }
+        /// <summary>마지막 검 동작으로 넘어갈 때 섞은 시간 (자동 점검용)</summary>
+        public float LastAttackFade { get; private set; }
+        // 마무리 직후 곧바로 1타로 돌아오면, 시작 자세가 마무리 끝 자세인 1타(*L)를 쓴다
+        static readonly System.Collections.Generic.Dictionary<string, string> LoopFrom = new System.Collections.Generic.Dictionary<string, string>
+        {
+            ["Atk_B1"] = "Atk_B3", ["Atk_H1"] = "Atk_H5", ["Atk_J1"] = "Atk_J3", ["Atk_M1"] = "Atk_M4",
+        };
+
+        /// <summary>앞 타의 끝 자세가 이번 타의 시작 자세와 같게 만든 이어 베기인가 (H1→H2, …, 마무리→*1L)</summary>
+        static bool Continues(string prev, string next)
+        {
+            if (prev == null || prev.Length < 6 || next.Length < 6 || !prev.StartsWith("Atk_") || !next.StartsWith("Atk_")) return false;
+            if (next.EndsWith("L")) return true;
+            return prev[4] == next[4] && next[5] == prev[5] + 1;
+        }
 
         static void LoadClipInfo()
         {
@@ -60,7 +81,7 @@ namespace Murim.Movement
         string current;
         bool landing;
         bool dead;
-        bool hasLeap;
+        bool hasLeap, hasFloat;
         float sincePlay; // 전환 요청이 애니메이터에 반영되기 전에 이름을 덮어쓰지 않게
         float upperBusy; // 검 휘두르기가 끝나기 전엔 피격 동작으로 끊지 않는다
 
@@ -69,11 +90,10 @@ namespace Murim.Movement
             if (animator == null) { enabled = false; return; }
             LoadClipInfo();
             hasLeap = animator.HasState(0, Animator.StringToHash("Leap"));
+            hasFloat = animator.HasState(0, Animator.StringToHash("Float"));
             animator.applyRootMotion = false;
             motor.StateChanged += OnStateChanged;
             motor.Landed += OnLanded;
-            motor.SlideStarted += OnSlideStarted;
-            motor.SlideEnded += OnSlideEnded;
             motor.JumpSquatStarted += OnJumpSquat;
             if (combat != null) combat.Swung += OnSwung;
             if (health != null) { health.Died += OnDied; health.Hurt += OnHurt; }
@@ -82,7 +102,7 @@ namespace Murim.Movement
 
         void OnDestroy()
         {
-            if (motor != null) { motor.StateChanged -= OnStateChanged; motor.Landed -= OnLanded; motor.SlideStarted -= OnSlideStarted; motor.SlideEnded -= OnSlideEnded; motor.JumpSquatStarted -= OnJumpSquat; }
+            if (motor != null) { motor.StateChanged -= OnStateChanged; motor.Landed -= OnLanded; motor.JumpSquatStarted -= OnJumpSquat; }
             if (combat != null) combat.Swung -= OnSwung;
             if (health != null) { health.Died -= OnDied; health.Hurt -= OnHurt; }
         }
@@ -141,34 +161,31 @@ namespace Murim.Movement
                 return;
             }
             landing = true;
-            Play(info.fallHeight >= hardLandHeight ? "LandHard" : "LandSoft", 0.05f, 0f, true);
+            // 경공 도약 뒤에는 천천히 내려앉으므로 높이와 상관없이 가볍게
+            Play(info.fallHeight >= hardLandHeight && !info.qinggong ? "LandHard" : "LandSoft", 0.05f, 0f, true);
         }
 
-        /// <summary>땅에서 점프: 웅크렸다(준비) 박차 오르고 두 팔을 펼치는 경공 도약 (Blender에서 만든 Qinggong_Leap)</summary>
+        /// <summary>땅에서 점프: 웅크렸다(준비) 박차 오르고 두 팔을 펼치는 경공 도약 (Blender에서 만든 Qinggong_Leap).
+        /// 준비 시간이 짧으면(달리며 점프) 동작 앞부분을 건너뛰어, 박차는 장면이 실제로 뜨는 순간과 겹치게 한다</summary>
         void OnJumpSquat()
         {
             if (dead || !hasLeap) return;
             landing = false;
-            Play("Leap", 0.06f, 0f, true);
-        }
-
-        void OnSlideStarted()
-        {
-            if (dead) return;
-            landing = false;
-            Play("Slide", 0.08f);
-        }
-
-        void OnSlideEnded()
-        {
-            if (dead || motor.State != PlayerMotor.MoveState.Grounded) return;
-            Play("Locomotion", 0.15f);
+            Play("Leap", 0.06f, Mathf.Max(0f, LeapDriveTime - motor.SquatDuration), true);
         }
 
         /// <summary>연환 한 타: 동작 길이를 휘두르는 시간에 맞춘다 (끝 15%는 다음 타와 섞이는 여유)</summary>
         void OnSwung(string clip, float duration, float hitAt)
         {
             if (dead) return;
+            string prev = LastAttack;
+            float since = -upperBusy; // 앞 타가 끝난 뒤 지난 시간 (음수 = 아직 휘두르는 중)
+            if (prev != null && since < 0.12f && LoopFrom.TryGetValue(clip, out var fin) && prev == fin
+                && clipInfo != null && clipInfo.ContainsKey(clip + "L"))
+                clip += "L";
+            // 설계한 이어 베기면 짧게, 앞 동작이 기본 자세로 돌아가는 중이거나 기본 자세에서 시작하면 조금 길게 섞는다
+            float fade = since < 0.06f && Continues(prev, clip) ? 0.07f : 0.13f;
+            LastAttackFade = fade;
             LastAttack = clip;
             upperBusy = duration;
             if (clipInfo != null && clipInfo.TryGetValue(clip, out var ci))
@@ -185,9 +202,8 @@ namespace Murim.Movement
                 }
                 speed = Mathf.Max(speed, 0.6f);
                 animator.SetFloat(AttackSpeedId, speed);
-                float norm = start / ci.length;
-                animator.CrossFadeInFixedTime(clip, 0.06f, 1, start);
-                if (animator.layerCount > FullLayer) animator.CrossFade(clip, 0.06f, FullLayer, norm);
+                animator.CrossFadeInFixedTime(clip, fade, 1, start);
+                if (animator.layerCount > FullLayer) animator.CrossFadeInFixedTime(clip, fade, FullLayer, start);
                 return;
             }
             int i = Mathf.Clamp(clip.Length > 0 ? clip[clip.Length - 1] - '0' : 1, 1, 6);
@@ -249,9 +265,19 @@ namespace Murim.Movement
             // 땅 위에서 대시가 끝나 체공 자세로 넘어갔으면 달리기로
             if (grounded && !landing && current == "Air") Play("Locomotion", 0.15f);
 
-            // 벽 미끄럼은 체공 자세로, 다시 오르면 벽타기
+            // 경공 도약: 꼭대기를 지나 천천히 내려오기 시작하면 날개를 편 체공 자세로. 경공이 끊기면(내려찍기) 보통 체공으로
+            if (motor.State == PlayerMotor.MoveState.Airborne && hasFloat)
+            {
+                if (motor.InQinggongFloat && (current == "Leap" || current == "Air")) Play("Float", 0.35f);
+                else if (!motor.InQinggong && current == "Float") Play("Air", 0.2f);
+            }
+
+            // 벽 미끄럼은 체공 자세로, 다시 오르면 벽타기. 벽 달려 오르기는 오르는 속도만큼 발을 굴려 디딘 발이 벽에 멈춰 있게
             if (motor.State == PlayerMotor.MoveState.WallClimb)
+            {
                 Play(motor.IsWallSliding ? "Air" : "Climb", 0.15f);
+                animator.SetFloat(ClimbMulId, Mathf.Clamp(motor.Velocity.y / WallRunClipSpeed, 0.5f, 3f));
+            }
         }
     }
 }

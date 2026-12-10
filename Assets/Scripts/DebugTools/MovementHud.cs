@@ -17,7 +17,6 @@ namespace Murim.DebugTools
         public MovementSettings settings;
         public ThirdPersonCamera cameraRig;
         public CombatSettings combat;
-        public MomentumSettings momentum;
 
         bool panelOpen, helpOpen = true;
         string defaultsJson, combatDefaultsJson, bannerText, toastText;
@@ -111,7 +110,7 @@ namespace Murim.DebugTools
         {
             switch (m.State)
             {
-                case PlayerMotor.MoveState.Grounded: return m.IsSliding ? "미끄러지기" : "지상";
+                case PlayerMotor.MoveState.Grounded: return m.InJumpSquat ? "도약 준비" : "지상";
                 case PlayerMotor.MoveState.Airborne: return m.IsVaulting ? "담 넘기" : "공중";
                 case PlayerMotor.MoveState.Dash: return "공중 대시";
                 case PlayerMotor.MoveState.WallClimb: return m.IsWallSliding ? "벽 미끄럼" : "벽타기";
@@ -127,7 +126,7 @@ namespace Murim.DebugTools
             GUILayout.Label($"수평 속도  {motor.HorizontalSpeed:0.0} m/s    높이  {motor.transform.position.y:0.0} m", small);
             GUILayout.Label($"공중 대시  {motor.AirDashesLeft}/{settings.airDashCount}    벽 오르기  {Mathf.RoundToInt(motor.ClimbBudget01 * 100)}%", small);
             GUILayout.Space(4);
-            GUILayout.Label($"벽타기 {motor.WallClimbCount}   대시 {motor.DashCount}   연속 도약 {motor.ChainJumpCount}   미끄러지기 {motor.SlideCount}", small);
+            GUILayout.Label($"벽타기 {motor.WallClimbCount}   대시 {motor.DashCount}   연속 도약 {motor.ChainJumpCount}   경공 도약 {motor.SquatJumpCount}", small);
             GUILayout.Label($"착지 강화 {motor.EnhancedLandingCount}   <color=#ffb347>연계 성공 {motor.ComboCount}</color>", small);
             var l = motor.LastLanding;
             if (l.airTime > 0f)
@@ -140,7 +139,7 @@ namespace Murim.DebugTools
             const float w = 330, h = 330;
             GUILayout.BeginArea(new Rect(12, Screen.height - h - 12, w, h), panelBox);
             GUILayout.Label("<b>조작</b>", header);
-            GUILayout.Label("WASD  이동 (카메라 기준)\n마우스  시점 · 휠  거리\nSpace  점프 / 벽에서 뛰어내리기\nShift  공중 대시\nCtrl · C  미끄러지기 (누른 채 착지하면 가속)\n착지 순간 Space  연속 도약 (속도 유지)\n벽 쪽으로 달리기  벽타기 → 담 넘기\n벽에서 반대 방향  손 놓기\n좌클릭  검 연환 (누르고 있으면 계속)\n1/2/3  무공 선택 (제목 화면에선 문파)\nR  처음 위치 · F2  횟수 초기화\nF1  설정 · H  안내 숨기기 · Esc  일시정지", small);
+            GUILayout.Label("WASD  이동 (카메라 기준)\n마우스  시점 · 휠  거리\nSpace  경공 도약 / 벽에서 뛰어내리기\nShift  공중 대시\n착지 순간 Space  연속 도약 (속도 유지)\n벽 쪽으로 달리기  벽타기 → 담 넘기\n벽에서 반대 방향  손 놓기\n좌클릭  검 연환 (누르고 있으면 계속)\n1/2/3  무공 선택 (제목 화면에선 문파)\nR  처음 위치 · F2  횟수 초기화\nF1  설정 · H  안내 숨기기 · Esc  일시정지", small);
             GUILayout.EndArea();
         }
 
@@ -198,19 +197,6 @@ namespace Murim.DebugTools
             s.maxSpeedMultiplier = S("최고 속도 한계 (달리기 배율)", s.maxSpeedMultiplier, 1f, 3f);
             s.overspeedDecay = S("과속이 줄어드는 속도", s.overspeedDecay, 0f, 40f);
             s.chainJumpBoost = S("연속 도약 가속 배율", s.chainJumpBoost, 1f, 1.4f);
-            s.slideBoost = S("미끄러지기 시작 가속", s.slideBoost, 0f, 8f);
-            s.slideFriction = S("미끄러지기 마찰", s.slideFriction, 0f, 20f);
-            if (momentum != null)
-            {
-                var m = momentum;
-                GUILayout.Label("<b>기세</b>", label);
-                m.speedBonus = S("기세 최대 속도 +", m.speedBonus, 0f, 1f);
-                m.powerBonus = S("기세 최대 위력 +", m.powerBonus, 0f, 2f);
-                m.areaBonus = S("기세 최대 범위 +", m.areaBonus, 0f, 1f);
-                m.decayRunning = S("달리는 중 식는 속도", m.decayRunning, 0f, 30f);
-                m.decayIdle = S("멈췄을 때 식는 속도", m.decayIdle, 0f, 80f);
-                m.repeatPenalty = S("같은 동작 반복 배율", m.repeatPenalty, 0f, 1f);
-            }
             GUILayout.Label("<b>착지 강화</b>", label);
             s.landingComboWindow = S("벽 이후 인정 시간", s.landingComboWindow, 0.5f, 6f);
             s.landingBurstRadius = S("검기 범위 미리보기", s.landingBurstRadius, 1f, 10f);

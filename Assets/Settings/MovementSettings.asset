@@ -17,6 +17,13 @@ MonoBehaviour:
   groundDeceleration: 60
   turnSpeed: 900
   jumpHeight: 1.6
+  jumpSquatTime: 0.2
+  jumpSquatTimeRunning: 0.1
+  qinggongJumpHeight: 2.4
+  qinggongApexGravity: 0.45
+  qinggongApexSpeed: 2
+  qinggongFallGravity: 0.35
+  qinggongMaxFallSpeed: 5.5
   gravity: 30
   fallGravityMultiplier: 1.6
   jumpCutMultiplier: 2.5

@@ -107,7 +107,7 @@ namespace Murim.CameraRig
                 foreach (float h in SightHeights)
                     SeeThroughWall.MarkBetween(camPos, feet + side * s + Vector3.up * h, 0.5f, body);
 
-            // 달리기 속도를 넘는 과속(기세·연속 도약·미끄러지기)일수록 시야가 넓어져 속도감이 난다
+            // 달리기 속도를 넘는 과속(대시·연속 도약)일수록 시야가 넓어져 속도감이 난다
             float speedFov = settings.baseFov + Mathf.Clamp01((motor.HorizontalSpeed - settings.runSpeed) / (settings.runSpeed * 0.9f)) * 11f;
             float targetFov = motor.IsDashing ? settings.dashFov : speedFov;
             cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, targetFov, 1f - Mathf.Exp(-settings.fovLerpSpeed * dt));

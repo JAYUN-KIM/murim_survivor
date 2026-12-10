@@ -22,7 +22,6 @@ public static partial class MovementTestBuilder
     const string ScenePath = "Assets/Scenes/Sanmun.unity";
     const string SettingsPath = "Assets/Settings/MovementSettings.asset";
     const string CombatSettingsPath = "Assets/Settings/CombatSettings.asset";
-    const string MomentumSettingsPath = "Assets/Settings/MomentumSettings.asset";
     const string EnemyPrefabPath = "Assets/Prefabs/Enemy.prefab";
     const string ModelDir = "Assets/Models";
     const string MatDir = "Assets/Materials";
@@ -55,13 +54,6 @@ public static partial class MovementTestBuilder
         {
             combatSettings = ScriptableObject.CreateInstance<CombatSettings>();
             AssetDatabase.CreateAsset(combatSettings, CombatSettingsPath);
-        }
-
-        var momentumSettings = AssetDatabase.LoadAssetAtPath<MomentumSettings>(MomentumSettingsPath);
-        if (momentumSettings == null)
-        {
-            momentumSettings = ScriptableObject.CreateInstance<MomentumSettings>();
-            AssetDatabase.CreateAsset(momentumSettings, MomentumSettingsPath);
         }
 
         var mGround = GroundMaterial();
@@ -190,10 +182,6 @@ public static partial class MovementTestBuilder
         visual.model = model;
         visual.burstMaterial = mFx;
         visual.trail = trail;
-        var momentum = player.AddComponent<Momentum>();
-        momentum.motor = motor;
-        momentum.settings = momentumSettings;
-        visual.momentum = momentum;
 
         SetLayerRecursive(player, 2); // Ignore Raycast: 이동·카메라 감지에서 자기 몸 제외
 
@@ -219,7 +207,6 @@ public static partial class MovementTestBuilder
         player.SetActive(false); // OnEnable 전에 참조를 채운다
         var combat = player.AddComponent<PlayerCombat>();
         combat.settings = combatSettings;
-        combat.momentum = momentum;
         combat.motor = motor;
         combat.health = health;
         combat.experience = exp;
@@ -255,7 +242,6 @@ public static partial class MovementTestBuilder
         hud.settings = settings;
         hud.cameraRig = rig;
         hud.combat = combatSettings;
-        hud.momentum = momentumSettings;
         var chud = tools.AddComponent<CombatHud>();
         chud.settings = combatSettings;
         chud.combat = combat;
@@ -270,9 +256,6 @@ public static partial class MovementTestBuilder
         flow.experience = exp;
         flow.motor = motor;
         chud.flow = flow;
-        var style = tools.AddComponent<StyleHud>();
-        style.momentum = momentum;
-        style.flow = flow;
         var auto = tools.AddComponent<MovementAutoTest>();
         auto.flow = flow;
         auto.motor = motor;

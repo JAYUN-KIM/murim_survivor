@@ -11,7 +11,6 @@ namespace Murim.Movement
         public PlayerMotor motor;
         public Transform model;
         public Material burstMaterial;
-        public Momentum momentum;
         public TrailRenderer trail;
         /// <summary>착지 강화 링 반경. 전투가 붙으면 무공 레벨이 반영된 값을 준다.</summary>
         public System.Func<float> burstRadiusProvider;
@@ -25,6 +24,10 @@ namespace Murim.Movement
         float dip, dipVel; // 착지 때 몸이 내려앉았다 돌아오는 스프링 (애니메이션 캐릭터용)
         bool yawReady;
         float spinTime, spinDuration;
+        float wallOffset;
+        readonly float[] wallRays = new float[3];
+        // anim_author.py의 벽 달려 오르기는 벽이 발 위치 앞 0.39 m(캡슐 반지름 + 살갗)에 있다고 보고 만들었다
+        const float WallRunWallDistance = 0.39f;
 
         /// <summary>회전베기: duration 동안 겉모습만 한 바퀴 돈다 (빠르게 돌다가 끝에서 느려짐)</summary>
         public void Spin(float duration)
@@ -62,7 +65,7 @@ namespace Murim.Movement
             if (animated) tx *= 0.5f; // 질주 동작 자체가 앞으로 숙이므로 덜 기울인다
             switch (motor.State)
             {
-                case PlayerMotor.MoveState.WallClimb: tx = motor.IsWallSliding ? -6f : (animated ? 6f : 14f); tz = 0f; break;
+                case PlayerMotor.MoveState.WallClimb: tx = motor.IsWallSliding ? -6f : (animated ? 0f : 14f); tz = 0f; break; // 기울이면 디딘 발이 벽을 파고든다
                 case PlayerMotor.MoveState.Mantle: tx = animated ? 12f : 25f; tz = 0f; break;
                 case PlayerMotor.MoveState.Dash: tx = animated ? 0f : 28f; break; // 공중제비 동작이 회전을 맡는다
                 case PlayerMotor.MoveState.Airborne: tx += Mathf.Clamp(-v.y * 0.8f, -10f, 10f) * (animated ? 0.5f : 1f); break;
@@ -100,25 +103,29 @@ namespace Murim.Movement
                 bobPhase += dt * (6f + hv.magnitude * 0.9f);
                 bob = Mathf.Abs(Mathf.Sin(bobPhase)) * 0.07f;
             }
-            model.localPosition = basePos + Vector3.up * (bob + dip);
+            // 벽 달려 오르기: 실제 벽까지 거리에 맞춰 몸을 앞뒤로 옮겨 발바닥이 벽에 딱 붙게.
+            // 발이 닿는 높이 세 곳을 재어 가운데 값을 쓴다 (담장 꼭대기 처마·창문 같은 튀어나온 곳에 휘둘리지 않게)
+            float wallTarget = 0f;
+            if (animated && motor.State == PlayerMotor.MoveState.WallClimb && !motor.IsWallSliding)
+            {
+                int n = 0;
+                for (int i = 0; i < 3; i++)
+                    if (Physics.Raycast(transform.position + Vector3.up * (0.7f + 0.25f * i), transform.forward, out RaycastHit wh, 1.2f, GameLayers.World, QueryTriggerInteraction.Ignore))
+                        wallRays[n++] = wh.distance;
+                if (n > 0)
+                {
+                    System.Array.Sort(wallRays, 0, n);
+                    wallTarget = Mathf.Clamp(wallRays[n / 2] - WallRunWallDistance, -0.25f, 0.25f);
+                }
+            }
+            wallOffset = Mathf.Lerp(wallOffset, wallTarget, 1f - Mathf.Exp(-20f * dt));
+            model.localPosition = basePos + Vector3.up * (bob + dip) + Vector3.forward * wallOffset;
 
             if (trail != null)
             {
-                // 기세가 절정 이상이면 빠르게 움직이는 동안 늘 잔상이 남는다 (등급 색)
-                bool fast = motor.HorizontalSpeed > motor.settings.runSpeed * 1.05f || motor.IsSliding;
-                bool styled = momentum != null && momentum.Rank >= 3 && fast;
-                trail.emitting = motor.IsDashing || motor.IsVaulting || styled;
-                if (momentum != null && momentum.Rank >= 3)
-                {
-                    Color c = momentum.Rank >= 4 ? new Color(1f, 0.5f, 0.25f) : new Color(1f, 0.85f, 0.35f);
-                    trail.startColor = new Color(c.r, c.g, c.b, 0.6f);
-                    trail.endColor = new Color(c.r, c.g, c.b, 0f);
-                }
-                else
-                {
-                    trail.startColor = new Color(0.7f, 0.85f, 1f, 0.55f);
-                    trail.endColor = new Color(0.4f, 0.6f, 1f, 0f);
-                }
+                trail.emitting = motor.IsDashing || motor.IsVaulting;
+                trail.startColor = new Color(0.7f, 0.85f, 1f, 0.55f);
+                trail.endColor = new Color(0.4f, 0.6f, 1f, 0f);
             }
         }
 

@@ -25,8 +25,7 @@ namespace Murim.DebugTools
         public GameFlow flow;
 
         MoveInputFrame frame;
-        bool pendingJump, pendingDash, pendingSlide;
-        Momentum momentum;
+        bool pendingJump, pendingDash;
         // 다시 시작(씬 재로드)을 넘어 점검을 이어가기 위해 static
         static readonly StringBuilder report = new StringBuilder();
         static int fails;
@@ -69,15 +68,13 @@ namespace Murim.DebugTools
             outDir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "AutoTest");
             Directory.CreateDirectory(outDir);
             anim = motor.GetComponent<PlayerAnimator>();
-            momentum = motor.GetComponent<Momentum>();
             motionShots = System.Environment.CommandLine.Contains("-motionshots");
             motor.InputOverride = () =>
             {
                 var f = frame;
                 f.jumpPressed = pendingJump;
                 f.dashPressed = pendingDash;
-                f.slidePressed = pendingSlide;
-                pendingJump = pendingDash = pendingSlide = false;
+                pendingJump = pendingDash = false;
                 return f;
             };
             if (hud != null) hud.AutoTestBlocks = true;
@@ -196,14 +193,14 @@ namespace Murim.DebugTools
                 if (combat.CurrentStep == 2 && anim != null && anim.animator != null)
                 {
                     var a = anim.animator;
-                    saw2 |= a.GetCurrentAnimatorStateInfo(1).IsName("Slash2") || a.GetNextAnimatorStateInfo(1).IsName("Slash2");
+                    saw2 |= a.GetCurrentAnimatorStateInfo(1).IsName("Atk_B2") || a.GetNextAnimatorStateInfo(1).IsName("Atk_B2");
                 }
                 if (combat.CurrentStep == 2 && t > 0f && !shotCombo) { shotCombo = true; StartCoroutine(Shot("14_combo_2")); }
                 t += Time.deltaTime;
                 yield return null;
             }
             Check("누르고 있으면 연환 1→2→3타", maxStep == 3 && combat.SwingCount - s0 >= 3, $"최고 {maxStep}타, 휘두름 {combat.SwingCount - s0}번, {t:0.00}초");
-            Check("2타 = 올려베기 동작", saw2 || anim == null, "Slash2");
+            Check("2타 = 올려베기 동작", saw2 || anim == null, "Atk_B2");
             // 마무리 도는 동안 사방(뒤 포함)에 세운 적을 한꺼번에
             int k1 = spawner.Kills;
             for (int i = 0; i < 6; i++)
@@ -312,7 +309,7 @@ namespace Murim.DebugTools
             Check("암향표 돌진 (마무리 때 가속)", combat.LungeCount == l0 + 1 && peak > motor.settings.runSpeed * 1.4f, $"돌진 {combat.LungeCount - l0}번, 최고 속도 {peak:0.0} m/s");
             yield return new WaitForSeconds(0.6f);
 
-            // C8b) 타격감: Mixamo 검 동작, 맞는 순간 멈춤, 불똥, 적 찌그러짐, 검 궤적, 서서 베면 온몸 동작
+            // C8b) 타격감: 화산 검법 동작, 맞는 순간 멈춤, 불똥, 적 찌그러짐, 검 궤적, 서서 베면 온몸 동작
             yield return Reset(90f);
             combat.SetPath(SwordPath.Hwasan);
             SpawnAhead(1.7f);
@@ -340,13 +337,48 @@ namespace Murim.DebugTools
                 yield return null;
             }
             attackHeld = false;
-            Check("화산 = Mixamo 한손검 동작", mixamo || anim == null, anim != null ? anim.LastAttack : "애니메이터 없음");
+            Check("화산 = 한손검 검법 동작", mixamo || anim == null, anim != null ? anim.LastAttack : "애니메이터 없음");
             Check("맞는 순간 멈춤·불똥", HitFeel.StopCount > stop0 && HitFeel.SparkCount > spark0, $"멈춤 {HitFeel.StopCount - stop0}번, 불똥 {HitFeel.SparkCount - spark0}번");
             Check("맞은 적이 찌그러진다", maxSquash > 0.3f, $"최대 {maxSquash:0.00}");
             Check("검 궤적이 그려진다", combat.Trail == null || !combat.Trail.Ready || trailSeen, combat.Trail != null && combat.Trail.Ready ? "칼날 표시 있음" : "칼날 표시 없음");
             Check("서서 베면 온몸 동작", anim == null || maxFull > 0.5f, $"온몸 비중 최대 {maxFull:0.00}");
             yield return new WaitForSeconds(0.4f);
             Check("멈춤 뒤 시간 정상", Mathf.Approximately(Time.timeScale, 1f), $"timeScale={Time.timeScale:0.00}");
+
+            // C8c) 검법 이어짐: 누른 채 두 바퀴. 앞 타의 끝 자세 = 다음 타의 시작 자세라 짧게 섞고,
+            //      마무리 직후 1타는 마무리 끝 자세에서 시작하는 1타(*1L)로 이어진다
+            if (anim != null)
+            {
+                foreach (var path in new[] { SwordPath.Hwasan, SwordPath.Mudang })
+                {
+                    yield return Reset(90f);
+                    combat.SetPath(path);
+                    var seq = new System.Collections.Generic.List<string>();
+                    int longFades = 0;
+                    string last = anim.LastAttack; // 앞 시험에서 남은 이름은 세지 않는다 (첫 타는 기본 자세에서 시작해 길게 섞는 게 맞다)
+                    attackHeld = true;
+                    if (path == SwordPath.Hwasan) Burst("h_hwasan_flow", 40, 0.05f);
+                    t = 0f;
+                    while (t < (path == SwordPath.Hwasan ? 3.6f : 2.4f))
+                    {
+                        if (anim.LastAttack != last)
+                        {
+                            last = anim.LastAttack;
+                            seq.Add(last);
+                            if (seq.Count > 1 && anim.LastAttackFade > 0.1f) longFades++;
+                        }
+                        t += Time.deltaTime;
+                        yield return null;
+                    }
+                    attackHeld = false;
+                    string fin = path == SwordPath.Hwasan ? "Atk_H5" : "Atk_M4", loop1 = path == SwordPath.Hwasan ? "Atk_H1L" : "Atk_M1L";
+                    int fi = seq.IndexOf(fin);
+                    bool loopOk = fi >= 0 && fi + 1 < seq.Count && seq[fi + 1] == loop1;
+                    Check($"{(path == SwordPath.Hwasan ? "화산" : "무당")} 연환이 끊김 없이 이어짐 (마무리 뒤 1타는 이어지는 동작)",
+                        loopOk && longFades == 0, $"{string.Join(">", seq).Replace("Atk_", "")}, 길게 섞은 전환 {longFades}번");
+                    yield return new WaitForSeconds(0.8f);
+                }
+            }
 
             // C9) 종남 천하삼십육검: 두 손으로 쥐고 벤다, 공중에서 휘두르면 내려찍기 + 착지 충격파
             yield return Reset(90f);
@@ -359,7 +391,7 @@ namespace Murim.DebugTools
                 twoHand |= a.GetCurrentAnimatorStateInfo(1).IsName("Atk_J1") || a.GetNextAnimatorStateInfo(1).IsName("Atk_J1");
                 yield return null;
             }
-            Check("종남 = 양손 베기 동작 (Mixamo 대검)", twoHand, "Atk_J1");
+            Check("종남 = 양손 베기 동작", twoHand, "Atk_J1");
             yield return new WaitForSeconds(0.14f);
             yield return Shot("17_jongnam_two_hand");
             yield return new WaitForSeconds(0.6f);
@@ -462,9 +494,6 @@ namespace Murim.DebugTools
             Check("마당에 착지", motor.transform.position.z > 0.5f, $"pos={motor.transform.position}");
             Check("착지 강화 판정", land.enhanced, $"fall={land.fallHeight:0.00} air={land.airTime:0.00}");
             Check("벽→대시→착지 연계", motor.ComboCount == 1, $"combo={motor.ComboCount}");
-            if (momentum != null)
-                Check("경공 연계로 기세 상승 (등급·위력·속도)", momentum.Rank >= 2 && combat != null && combat.Power > 1.1f && motor.MomentumMultiplier > 1.05f,
-                    $"기세={momentum.Value:0} 등급={momentum.RankName} 연계×{momentum.Chain} 위력×{(combat != null ? combat.Power : 1f):0.00} 속도×{motor.MomentumMultiplier:0.00}");
             yield return null;
             yield return Shot("04_enhanced_landing");
             Move(0, 0);
@@ -485,7 +514,35 @@ namespace Murim.DebugTools
             Move(1, 0.2f);
             yield return WaitState(PlayerMotor.MoveState.WallClimb, 2f);
             Check("높은 담 벽타기 시작", motor.State == PlayerMotor.MoveState.WallClimb, motor.State.ToString());
-            yield return new WaitForSeconds(0.25f);
+            // 벽 달려 오르기: 디딘 발의 발바닥이 벽에 평평하게 붙는지 (발목 0.104 m·발볼 0.015 m 떨어져 있으면 평평)
+            {
+                Transform wfl = FindDeep(motor.transform, "foot_l"), wbl = FindDeep(motor.transform, "ball_l");
+                Transform wfr = FindDeep(motor.transform, "foot_r"), wbr = FindDeep(motor.transform, "ball_r");
+                int frames = 0, flat = 0;
+                float worstIn = 0f, bestErr = 9f, worstAt = 0f;
+                Burst("g_wall_run", 16, 0.04f);
+                // 발마다 그 높이의 벽면을 따로 잰다 (담장 꼭대기 처마처럼 튀어나온 곳과 헷갈리지 않게). 붙기 시작하는 전환 0.12초는 뺀다
+                float Dist(Transform foot, Transform b)
+                {
+                    Vector3 f = motor.transform.forward;
+                    if (!Physics.Raycast(foot.position - f * 0.6f, f, out RaycastHit h, 1.4f, GameLayers.World, QueryTriggerInteraction.Ignore)) return 1f;
+                    return Vector3.Dot(b.position - h.point, h.normal);
+                }
+                for (float t = 0f; t < 0.4f && motor.State == PlayerMotor.MoveState.WallClimb; t += Time.deltaTime)
+                {
+                    yield return new WaitForEndOfFrame();
+                    if (wfl == null || t < 0.12f) continue;
+                    float al = Dist(wfl, wfl), bl = Dist(wfl, wbl), ar = Dist(wfr, wfr), br = Dist(wfr, wbr);
+                    float err = Mathf.Min(Mathf.Max(Mathf.Abs(al - 0.104f), Mathf.Abs(bl - 0.015f)), Mathf.Max(Mathf.Abs(ar - 0.104f), Mathf.Abs(br - 0.015f)));
+                    bestErr = Mathf.Min(bestErr, err);
+                    float inn = Mathf.Min(Mathf.Min(al, bl), Mathf.Min(ar, br));
+                    if (inn < worstIn) { worstIn = inn; worstAt = t; }
+                    frames++;
+                    if (err < 0.04f) flat++;
+                }
+                Check("벽 달려 오르기: 디딘 발바닥이 벽과 평행하게 붙음", AnimIs("Climb") && frames > 5 && flat >= frames * 0.3f && worstIn > -0.04f,
+                      $"평평하게 디딘 프레임 {flat}/{frames}, 가장 잘 붙은 오차 {bestErr * 100f:0.0}cm, 가장 깊이 파고든 곳 {worstIn * 100f:0.0}cm({worstAt:0.00}초), 동작={AnimState}");
+            }
             yield return Shot("05_tall_wall_climb");
             Check("벽타기 중 오르는 높은 담은 그대로 보임", SeeThroughWall.FadedNear(motor.transform.position, 1.5f) == 0, $"반투명 조각={SeeThroughWall.FadedPieceCount} cam={cameraRig.transform.position} player={motor.transform.position} {SeeThroughWall.FadedNames()}");
             yield return WaitState(PlayerMotor.MoveState.Mantle, 2f);
@@ -518,26 +575,34 @@ namespace Murim.DebugTools
             pendingJump = true;
             frame.jumpHeld = true;
             var seen = new System.Collections.Generic.List<string>();
-            float liftOff = -1f;
-            bool shotLeap = false;
-            for (float t = 0; t < 1.6f; t += Time.deltaTime)
+            float liftOff = -1f, apexAt = -1f, landAt = -1f, maxDown = 0f;
+            bool shotLeap = false, shotFloat = false;
+            for (float t = 0; t < 2.8f; t += Time.deltaTime)
             {
                 peak = Mathf.Max(peak, motor.transform.position.y);
                 if (liftOff < 0f && motor.State == PlayerMotor.MoveState.Airborne) liftOff = t;
+                if (liftOff > 0f && apexAt < 0f && motor.Velocity.y <= 0f) apexAt = t;
+                if (apexAt > 0f && landAt < 0f && motor.State == PlayerMotor.MoveState.Grounded) landAt = t;
+                if (apexAt > 0f && landAt < 0f) maxDown = Mathf.Max(maxDown, -motor.Velocity.y);
                 if (!shotLeap && liftOff > 0f && t - liftOff > 0.22f) { shotLeap = true; StartCoroutine(Shot("20_qinggong_leap")); }
+                if (!shotFloat && apexAt > 0f && t - apexAt > 0.35f) { shotFloat = true; StartCoroutine(Shot("22_qinggong_float")); }
                 if (anim != null && (seen.Count == 0 || seen[seen.Count - 1] != anim.Current)) seen.Add(anim.Current);
                 yield return null;
             }
             frame.jumpHeld = false;
             string animFlow = string.Join("→", seen);
-            // 경공 도약 동작(0.73초)이 제자리 점프 한 번(약 0.7초)을 통째로 덮으므로 체공 자세 없이 바로 착지할 수 있다
-            bool flowOk = seen.Contains("Leap") ? seen.IndexOf("Leap") < seen.IndexOf("LandSoft")
-                                                : seen.Contains("Takeoff") && seen.Contains("Air") && seen.Contains("LandSoft");
-            Check("제자리 점프 동작 흐름 (경공 도약→(체공)→착지→서기)", anim == null || (flowOk && anim.Current == "Locomotion"), animFlow);
+            // 경공 도약: 준비(웅크림)→박차 오름→(꼭대기에서 잠깐)→날개 편 채 천천히 내려옴→가볍게 착지→서기
+            bool flowOk = seen.Contains("Leap") && seen.Contains("Float") && seen.Contains("LandSoft")
+                          && seen.IndexOf("Leap") < seen.IndexOf("Float") && seen.IndexOf("Float") < seen.IndexOf("LandSoft");
+            Check("제자리 점프 동작 흐름 (경공 도약→천천히 내려오기→착지→서기)", anim == null || (flowOk && anim.Current == "Locomotion"), animFlow);
             float squat = motor.settings.jumpSquatTime;
             Check("경공 도약: 웅크렸다가(준비 동작) 박차 오름", motor.SquatJumpCount == 1 && liftOff >= squat * 0.6f && liftOff <= squat + 0.08f && seen.Contains("Leap"),
                   $"준비 {liftOff:0.000}초 (설정 {squat}) 횟수={motor.SquatJumpCount}");
-            Check("점프 높이", Mathf.Abs(peak - baseY - motor.settings.jumpHeight) < 0.25f, $"{peak - baseY:0.00} m (설정 {motor.settings.jumpHeight})");
+            Check("경공 도약 높이", Mathf.Abs(peak - baseY - motor.settings.qinggongJumpHeight) < 0.3f, $"{peak - baseY:0.00} m (설정 {motor.settings.qinggongJumpHeight})");
+            float descent = landAt - apexAt;
+            float normalDescent = Mathf.Sqrt(2f * (peak - baseY) / (motor.settings.gravity * motor.settings.fallGravityMultiplier));
+            Check("경공 도약: 꼭대기 뒤 천천히 내려옴", landAt > 0f && descent > normalDescent * 1.8f && maxDown <= motor.settings.qinggongMaxFallSpeed + 0.1f,
+                  $"내려오기 {descent:0.00}초 (보통 낙하 {normalDescent:0.00}초), 가장 빠른 낙하 {maxDown:0.0} m/s");
 
             // 6-1) 연속 도약: 달리다 점프 → 착지 순간 다시 점프하면 속도가 살아서 더 빨라진다
             yield return Reset(90f);
@@ -560,34 +625,6 @@ namespace Murim.DebugTools
             Check("연속 도약 두 번째 (더 가속)", motor.ChainJumpCount == 2 && motor.HorizontalSpeed > chainSpeed, $"횟수={motor.ChainJumpCount} 속도={motor.HorizontalSpeed:0.0} m/s");
             frame.jumpHeld = false;
             yield return WaitGrounded(2f);
-
-            // 6-2) 미끄러지기: 달리다 미끄러지면 가속 → 천천히 느려짐 → 키를 떼면 다시 달리기
-            yield return Reset(90f);
-            Move(0, 1);
-            yield return new WaitForSeconds(0.5f);
-            Burst("e_slide", 16, 0.06f);
-            frame.slideHeld = true;
-            pendingSlide = true;
-            yield return null;
-            yield return null;
-            float slideSpeed = motor.HorizontalSpeed;
-            Check("미끄러지기 시작 (가속)", motor.IsSliding && slideSpeed > motor.settings.runSpeed + 1.5f, $"미끄러짐={motor.IsSliding} 속도={slideSpeed:0.0} m/s");
-            yield return new WaitForSeconds(0.2f);
-            Check("미끄러지기 동작", AnimIs("Slide"), AnimState);
-            yield return Shot("15_slide");
-            yield return new WaitForSeconds(0.3f);
-            Check("미끄러지는 중 천천히 감속", motor.IsSliding && motor.HorizontalSpeed < slideSpeed && motor.HorizontalSpeed > motor.settings.runSpeed * 0.8f, $"속도={motor.HorizontalSpeed:0.0} m/s");
-            frame.slideHeld = false;
-            yield return null;
-            yield return null;
-            Check("키를 떼면 미끄러지기 끝", !motor.IsSliding, $"미끄러짐={motor.IsSliding}");
-            Move(0, 0);
-            if (momentum != null)
-            {
-                float before = momentum.Value;
-                yield return new WaitForSeconds(2.2f);
-                Check("멈추면 기세가 식음", momentum.Value < before * 0.5f || momentum.Value < 1f, $"{before:0} → {momentum.Value:0}");
-            }
 
             // 6-3) 앞으로 달리기: 발끝이 달리는 방향을 본다
             yield return Reset(90f);
@@ -632,14 +669,25 @@ namespace Murim.DebugTools
             var cloth = ClothSpring.Active;
             if (cloth != null)
             {
+                // 멈춘 뒤 가라앉는지는 바람을 잠깐 끄고 본다 (바람이 불면 늘 조금씩 나부끼니까)
+                float breeze0 = cloth.breeze, gust0 = cloth.gust;
+                cloth.breeze = 0f; cloth.gust = 0f;
                 yield return Reset(90f);
                 Move(0, 1);
-                float band = 0f, skirtRun = 0f;
+                float band = 0f, skirtRun = 0f, gapRun = 0f, sleeveRun = 0f, gapSum = 0f, dropSum = 0f, dropMin = 9f;
+                int runN = 0;
+                float dropRest = cloth.SkirtHemDrop;
                 for (float t = 0; t < 1.2f; t += Time.deltaTime)
                 {
-                    if (t > 0.4f) { band = Mathf.Max(band, cloth.MaxBandSwing); skirtRun = Mathf.Max(skirtRun, cloth.MaxSkirtSwing); }
+                    if (t > 0.4f)
+                    {
+                        band = Mathf.Max(band, cloth.MaxBandSwing); skirtRun = Mathf.Max(skirtRun, cloth.MaxSkirtSwing);
+                        gapRun = Mathf.Max(gapRun, cloth.MaxSkirtGap); sleeveRun = Mathf.Max(sleeveRun, cloth.MaxSleeveSwing);
+                        gapSum += cloth.MaxSkirtGap; dropSum += cloth.SkirtHemDrop; dropMin = Mathf.Min(dropMin, cloth.SkirtHemDrop); runN++;
+                    }
                     yield return null;
                 }
+                float gapMean = gapSum / Mathf.Max(1, runN), dropMean = dropSum / Mathf.Max(1, runN);
                 Move(0, 0);
                 yield return new WaitForSeconds(2.0f);
                 // 칼 든 자세는 다리를 벌려 자락이 늘 조금 밀려 있다: '가라앉음'은 각도가 더 이상 출렁이지 않는 것으로 본다
@@ -652,9 +700,45 @@ namespace Murim.DebugTools
                 bool finite = true;
                 foreach (var tr in cloth.GetComponentsInChildren<Transform>())
                     if (tr.name.StartsWith("spr_") && !(float.IsFinite(tr.position.x) && float.IsFinite(tr.position.y) && float.IsFinite(tr.position.z))) finite = false;
-                Check("옷 흔들림: 달리면 머리띠 끈이 뒤로 휘날림", cloth.ChainCount == 12 && band > 20f, $"줄={cloth.ChainCount} 끈 최대 {band:0}°");
+                Check("옷 흔들림: 달리면 머리띠 끈이 뒤로 휘날림", cloth.ChainCount == 18 && band > 20f, $"줄={cloth.ChainCount} 끈 최대 {band:0}°");
                 Check("옷 흔들림: 달릴 때 도포 자락이 다리에 밀려 움직임", skirtRun > 6f, $"자락 최대 {skirtRun:0}°");
+                // 무릎이 앞자락을 들 때 밑단이 천막처럼 잠깐 늘어나는 건 괜찮다: 평소(평균)에 묶여 있고, 가장 크게 늘어나도 날개처럼 찢어지지 않으면 된다
+                Check("옷 흔들림: 달려도 도포 자락 줄 사이가 갈라지지 않음", gapMean < 1.55f && gapRun < 3.3f,
+                    $"이웃 줄 거리 평균 쉬는 자세의 {gapMean:0.00}배, 가장 크게 {gapRun:0.00}배 (앞섶·옆트임 빼고, 묶는 한계 {cloth.skirtSpread:0.0}배)");
+                Check("옷 흔들림: 달려도 도포 자락이 허리로 뒤집히지 않고 다리를 덮음", cloth.SkirtSlits == 2 && dropMean > 0.36f && dropMin > 0.2f,
+                    $"밑단이 허리보다 평균 {dropMean:0.00}m·가장 높이 들려도 {dropMin:0.00}m 아래 (서 있을 때 {dropRest:0.00}m), 옆트임 {cloth.SkirtSlits}곳");
+                Check("옷 흔들림: 넓은 소매 자락이 팔 움직임에 늦게 따라와 흔들림", sleeveRun > 8f, $"소매 자락 최대 {sleeveRun:0}°");
                 Check("옷 흔들림: 멈추면 가라앉고 값이 깨지지 않음", finite && skirtRest < skirtRun && wobble < 4f, $"멈춘 뒤 자락 {skirtRest:0}° 출렁임 {wobble:0.0}° (달릴 때 {skirtRun:0}°)");
+                // 바람: 서 있어도 돌풍에 자락·끈이 나부낀다 (잔잔할 때와 센 돌풍일 때 밑단 위치를 비교)
+                cloth.breeze = 0f; cloth.gust = gust0; cloth.gustOverride = 0f;
+                yield return new WaitForSeconds(1.5f);
+                Vector3 calm = Vector3.zero;
+                float bandCalm = 0f;
+                int calmN = 0;
+                for (float t = 0; t < 0.5f; t += Time.deltaTime)
+                {
+                    calm += cloth.SkirtDriftVec; calmN++;
+                    bandCalm = Mathf.Max(bandCalm, cloth.MaxBandSwing);
+                    yield return null;
+                }
+                calm /= Mathf.Max(1, calmN);
+                cloth.breeze = breeze0; cloth.gustOverride = 1f;
+                float driftMax = 0f, bandGust = 0f, maxHi = 0f, gapStand = 0f, windHi = 0f;
+                for (float t = 0; t < 2.5f; t += Time.deltaTime)
+                {
+                    if (t > 0.5f)
+                    {
+                        driftMax = Mathf.Max(driftMax, (cloth.SkirtDriftVec - calm).magnitude);
+                        bandGust = Mathf.Max(bandGust, cloth.MaxBandSwing);
+                        maxHi = Mathf.Max(maxHi, cloth.MaxSkirtSwing); gapStand = Mathf.Max(gapStand, cloth.MaxSkirtGap);
+                        windHi = Mathf.Max(windHi, cloth.WindNow.magnitude);
+                    }
+                    yield return null;
+                }
+                cloth.gustOverride = -1f;
+                // 칼 든 자세는 다리를 벌려 자락이 쉬어도 35°쯤 밀려 있다: 돌풍에 20°쯤 더 기울어도 뒤집힘(90° 넘게)과는 멀다
+                Check("바람: 서 있어도 돌풍에 자락·끈이 나부낌", driftMax > 0.08f && bandGust > bandCalm + 10f && maxHi < 75f && gapStand < 1.45f,
+                    $"돌풍 때 밑단 {driftMax * 100f:0.0}cm 밀림, 끈 {bandCalm:0}°→{bandGust:0}° (자락 가장 큰 {maxHi:0}°, 이웃 줄 {gapStand:0.00}배, 바람 {windHi:0.0}m/s²)");
                 // 정면에서 본 옷차림
                 yield return Reset(270f);
                 yield return new WaitForSeconds(0.6f);

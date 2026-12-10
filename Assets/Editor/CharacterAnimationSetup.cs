@@ -12,12 +12,15 @@ using UnityEngine;
 public static class CharacterAnimationSetup
 {
     const string Dir = "Assets/Animation";
-    // Blender make_mixamo_actions가 굽는 문파 검법 (화산 H1~5, 종남 J1~3, 무당 M1~4)
+    // Blender sword_author.py가 굽는 검법 (기본 B1~3, 화산 H1~5, 종남 J1~3, 무당 M1~4).
+    // *1L = 마무리 직후 곧바로 1타로 돌아올 때 쓰는 1타 (시작 자세가 마무리 끝 자세)
     static readonly string[] AttackClipNames =
     {
+        "Atk_B1", "Atk_B2", "Atk_B3", "Atk_B1L",
         "Atk_H1", "Atk_H2", "Atk_H3", "Atk_H4", "Atk_H5",
         "Atk_J1", "Atk_J2", "Atk_J3",
         "Atk_M1", "Atk_M2", "Atk_M3", "Atk_M4",
+        "Atk_H1L", "Atk_J1L", "Atk_M1L",
     };
 
     public static RuntimeAnimatorController PlayerController { get; private set; }
@@ -44,6 +47,7 @@ public static class CharacterAnimationSetup
         ctrl.AddParameter(new AnimatorControllerParameter { name = "LocoMul", type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
         ctrl.AddParameter("VertSpeed", AnimatorControllerParameterType.Float);
         ctrl.AddParameter(new AnimatorControllerParameter { name = "AttackSpeed", type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
+        ctrl.AddParameter(new AnimatorControllerParameter { name = "ClimbMul", type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
         var sm = ctrl.layers[0].stateMachine;
 
         AnimationClip C(string key) => clips.TryGetValue(key, out var c) ? c : null;
@@ -98,20 +102,23 @@ public static class CharacterAnimationSetup
             // 제자리 도약: 땅을 박차는 장면부터 무릎 당기기까지만
             var takeoff = S("Takeoff", "Takeoff", 1.3f);
             Exit(takeoff, air, 0.8f, 0.15f);
-            // 경공 도약: 0.1초 깊게 웅크렸다가(땅에서 준비) 박차 올라 앞무릎을 높이 들고 두 팔을 날개처럼 편다 (Blender에서 만든 동작)
-            if (C("Qinggong_Leap") != null)
-            {
-                var leap = S("Leap", "Qinggong_Leap", 1f);
-                Exit(leap, air, 0.92f, 0.25f);
-            }
+            // 경공 도약: 깊게 웅크렸다가(준비) 박차 올라 앞무릎을 높이 들고 두 팔을 날개처럼 편다 (anim_author.py).
+            // 끝 자세(날개)로 머물다가, 꼭대기를 지나면 PlayerAnimator가 천천히 내려오는 체공(Float)으로 넘긴다
+            if (C("Qinggong_Leap") != null) S("Leap", "Qinggong_Leap", 1f);
+            if (C("Qinggong_Float_Loop") != null) S("Float", "Qinggong_Float_Loop", 1f);
             // 공중 대시·벽 점프 = 앞으로 한 바퀴 공중제비 (몸을 뻗어 뛰어드는 장면부터 웅크려 돌아오는 장면까지)
             var flip = S("Flip", "Flip", 2.0f);
             Exit(flip, air, 0.88f, 0.12f);
             // 턱 오르기: 웅크렸다 밀어 올리는 도약 동작을 빠르게
             S("Mantle", "Takeoff", 1.6f);
-            S("Climb", "Sprint_Loop", 1.35f);
-            // 미끄러지기: 깊게 웅크려 앞다리를 뻗은 전용 자세
-            S("Slide", C("Slide_Loop") != null ? "Slide_Loop" : "Jump_Land", 1f);
+            // 벽 달려 오르기: 발바닥을 벽에 평평하게 대고 번갈아 디딘다 (anim_author.py). 오르는 속도에 맞춰 재생해 발이 벽에 멈춰 있게
+            if (C("Wall_Run_Loop") != null)
+            {
+                var climb = S("Climb", "Wall_Run_Loop", 1f);
+                climb.speedParameter = "ClimbMul";
+                climb.speedParameterActive = true;
+            }
+            else S("Climb", "Sprint_Loop", 1.35f);
             // 착지: 낮은 곳은 짧게 무릎만 굽혔다 펴고, 높은 곳은 깊게 웅크렸다 일어선다
             var landSoft = S("LandSoft", "Land_Soft", 1.7f);
             Exit(landSoft, loco, 0.75f, 0.18f);
@@ -140,7 +147,7 @@ public static class CharacterAnimationSetup
                 sl.speedParameterActive = true;
                 Exit(sl, empty, 0.95f, 0.12f);
             }
-            // Mixamo에서 옮겨 온 문파 검법 (Blender make_mixamo_actions). 상태 이름 = 동작 이름
+            // 문파 검법 (Blender sword_author.py). 상태 이름 = 동작 이름
             foreach (var n in AttackClipNames)
             {
                 var c = C(n);

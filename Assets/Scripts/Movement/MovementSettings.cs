@@ -17,8 +17,13 @@ namespace Murim.Movement
 
         [Header("점프·중력")]
         [Tooltip("점프 최고 높이 (m)")] public float jumpHeight = 1.6f;
-        [Tooltip("땅에서 점프할 때 웅크리는 준비 시간 (초). 이 동안 경공 도약 준비 동작이 나오고 끝나면 박차 오른다. 0이면 바로 뜀")] public float jumpSquatTime = 0.1f;
-        [Tooltip("달리면서 점프할 때의 준비 시간 (초). 흐름이 끊기지 않게 조금 짧게")] public float jumpSquatTimeRunning = 0.07f;
+        [Tooltip("땅에서 점프할 때 웅크리는 준비 시간 (초). 이 동안 경공 도약 준비 동작이 나오고 끝나면 박차 오른다. 0이면 바로 뜀")] public float jumpSquatTime = 0.2f;
+        [Tooltip("달리면서 점프할 때의 준비 시간 (초). 흐름이 끊기지 않게 조금 짧게")] public float jumpSquatTimeRunning = 0.1f;
+        [Tooltip("경공 도약(웅크렸다 박차는 점프) 최고 높이 (m). 착지 순간 바로 뛰는 연속 도약은 jumpHeight")] public float qinggongJumpHeight = 2.4f;
+        [Tooltip("경공 도약 꼭대기 근처(수직 속도가 ±qinggongApexSpeed 안)의 중력 배율. 작을수록 잠깐 떠 머문다")] public float qinggongApexGravity = 0.45f;
+        [Tooltip("경공 도약에서 꼭대기로 보는 수직 속도 폭 (m/s)")] public float qinggongApexSpeed = 2f;
+        [Tooltip("경공 도약 뒤 내려올 때 중력 배율 (작을수록 천천히)")] public float qinggongFallGravity = 0.35f;
+        [Tooltip("경공 도약 뒤 내려올 때 최대 낙하 속도 (m/s)")] public float qinggongMaxFallSpeed = 5.5f;
         [Tooltip("기본 중력 (m/s²)")] public float gravity = 30f;
         [Tooltip("떨어질 때 중력 배율. 높을수록 착지가 빠르고 묵직하다")] public float fallGravityMultiplier = 1.6f;
         [Tooltip("점프 키를 일찍 떼면 곱해지는 중력 배율 (짧은 점프)")] public float jumpCutMultiplier = 2.5f;
@@ -71,14 +76,6 @@ namespace Murim.Movement
         [Tooltip("과속 중 방향을 꺾는 빠르기 (도/초)")] public float overspeedTurnRate = 360f;
         [Tooltip("착지 후 이 시간 안에 점프하면 '연속 도약': 속도 유지 + 가속 (초)")] public float chainJumpWindow = 0.15f;
         [Tooltip("연속 도약 때 수평 속도 배율")] public float chainJumpBoost = 1.08f;
-        [Tooltip("미끄러지기를 시작할 수 있는 최소 속도 (m/s)")] public float slideMinStartSpeed = 5f;
-        [Tooltip("미끄러지기 시작 때 더해지는 속도 (m/s)")] public float slideBoost = 3f;
-        [Tooltip("미끄러지기 가속을 다시 받기까지 (초)")] public float slideBoostCooldown = 0.9f;
-        [Tooltip("높은 곳에서 미끄러지며 착지하면 낙하 1m당 더해지는 속도 (m/s)")] public float slideFallToSpeed = 1.2f;
-        [Tooltip("미끄러지는 중 마찰 감속 (m/s²)")] public float slideFriction = 4.5f;
-        [Tooltip("미끄러지는 중 방향 꺾는 빠르기 (도/초)")] public float slideTurnRate = 150f;
-        [Tooltip("이 속도 밑으로 느려지면 미끄러지기가 끝난다 (m/s)")] public float slideEndSpeed = 4f;
-        [Tooltip("내리막에서 미끄러질 때 중력이 속도로 바뀌는 비율")] public float slideSlopeGravity = 1f;
 
         [Header("착지 강화 (2주차 검기 연결용)")]
         [Tooltip("벽을 탄 뒤 이 시간 안에 착지하면 '착지 강화'로 판정 (초)")] public float landingComboWindow = 2.5f;

@@ -153,11 +153,13 @@ def lerp_table(table, z):
 TORSO = [
     (0.90, 0.160, 0.120, 0.012),
     (1.05, 0.150, 0.110, 0.012),
-    (1.17, 0.160, 0.115, 0.008),
-    (1.31, 0.180, 0.125, 0.004),
-    (1.42, 0.190, 0.112, 0.020),
-    (1.48, 0.120, 0.082, 0.020),
-    (1.505, 0.068, 0.062, 0.018),
+    (1.17, 0.158, 0.114, 0.008),
+    (1.31, 0.178, 0.124, 0.004),
+    (1.40, 0.186, 0.116, 0.012),
+    (1.448, 0.178, 0.104, 0.018),   # 어깨 끝
+    (1.482, 0.146, 0.088, 0.020),   # 어깨선이 목 쪽으로 완만하게 올라간다
+    (1.502, 0.104, 0.074, 0.020),
+    (1.516, 0.064, 0.060, 0.018),
 ]
 TORSO_KNOTS = [(0.95, "pelvis"), (1.06, "spine_01"), (1.13, "spine_01"), (1.22, "spine_02"), (1.28, "spine_02"),
                (1.38, "spine_03"), (1.47, "spine_03"), (1.53, "neck_01")]
@@ -173,14 +175,109 @@ def torso_point(x, z, off=0.012, back=False):
 
 # 도포 자락 단면 (z, 가로, 앞뒤, 중심)
 SKIRT = [
-    (0.33, 0.285, 0.252, 0.002),
-    (0.52, 0.262, 0.230, 0.005),
-    (0.70, 0.240, 0.198, 0.009),
+    (0.33, 0.285, 0.266, -0.012),
+    (0.52, 0.262, 0.248, -0.013),
+    (0.70, 0.240, 0.212, -0.005),
     (0.90, 0.205, 0.158, 0.012),
     (1.04, 0.168, 0.128, 0.012),
 ]
-SKIRT_CHAINS = [22.5, 67.5, 112.5, 157.5, -157.5, -112.5, -67.5, -22.5]   # 줄마다 각도 (0=정면, +=왼쪽)
+SKIRT_CHAINS = [15 + 30 * k if k < 6 else 15 + 30 * k - 360 for k in range(12)]   # 줄마다 각도 (0=정면, +=왼쪽): 15, 45 … 165, -165 … -15
+SKIRT_GAP = 30.0                                                               # 이웃한 줄 사이 각도
 SKIRT_JOINTS = [1.04, 0.80, 0.57, 0.33]                                    # 줄의 관절 높이 (뼈 3개)
+
+
+# 머리 단면 (머리 중심 hc 기준 z, 가로 반지름, 앞뒤 반지름, 앞뒤 중심). 각진 타원(HEAD_SQ>2)이라 얼굴 앞면이 평평하고 턱이 갸름하다
+HEAD = [
+    (-0.120, 0.026, 0.016, -0.070),   # 턱 끝
+    (-0.104, 0.052, 0.038, -0.058),
+    (-0.080, 0.075, 0.066, -0.034),
+    (-0.048, 0.092, 0.088, -0.015),   # 턱선
+    (-0.015, 0.100, 0.104, -0.006),   # 광대
+    (0.020, 0.105, 0.112, 0.000),     # 눈
+    (0.055, 0.104, 0.114, 0.006),
+    (0.088, 0.096, 0.108, 0.010),     # 이마
+    (0.116, 0.078, 0.092, 0.014),
+    (0.136, 0.048, 0.060, 0.018),
+    (0.146, 0.014, 0.018, 0.020),     # 정수리
+]
+HEAD_SQ = 2.5
+# 머리카락이 시작하는 높이 (앞=0°에서 뒤=180°까지 각도별). 이마는 드러나고 귀 위로 돌아 목덜미까지
+HAIRLINE = [(0, 0.094), (12, 0.092), (26, 0.09), (48, 0.072), (68, 0.032), (80, -0.012), (92, 0.026), (108, -0.03), (130, -0.068), (155, -0.088), (180, -0.096)]
+
+
+def _sq(u, e):
+    return math.copysign(abs(u) ** (2.0 / e), u)
+
+
+def head_point(hc, a_deg, z, grow=0.0):
+    """머리 겉면의 점: a_deg 0=정면, +=왼쪽. grow만큼 바깥으로 (머리카락·머리띠 두께)."""
+    rx, ry, cy = lerp_table(HEAD, z)
+    a = math.radians(a_deg)
+    return hc + Vector(((rx + grow) * _sq(math.sin(a), HEAD_SQ), cy - (ry + grow) * _sq(math.cos(a), HEAD_SQ), z))
+
+
+def face_y(hc, x, z):
+    """얼굴 앞면에서 가로 x(머리 중심 기준), 높이 z인 곳의 y (월드)."""
+    rx, ry, cy = lerp_table(HEAD, z)
+    u = min(0.995, abs(x) / rx)
+    return hc.y + cy - ry * (1 - u ** HEAD_SQ) ** (1 / HEAD_SQ)
+
+
+def face_normal(hc, x, z):
+    rx, ry, cy = lerp_table(HEAD, z)
+    u = min(0.995, abs(x) / rx)
+    v = (1 - u ** HEAD_SQ) ** (1 / HEAD_SQ)
+    return Vector((math.copysign(u ** (HEAD_SQ - 1) / rx, x), -(v ** (HEAD_SQ - 1)) / ry, 0.25 / ry)).normalized()
+
+
+def head_normal(hc, a_deg, z, grow=0.0):
+    """머리 겉면의 바깥 방향 (가닥이 머리에 붙어 눕게)."""
+    p = head_point(hc, a_deg, z, grow)
+    ta = head_point(hc, a_deg + 2, z, grow) - head_point(hc, a_deg - 2, z, grow)
+    tz = head_point(hc, a_deg, z + 0.004, grow) - head_point(hc, a_deg, z - 0.004, grow)
+    n = ta.cross(tz)
+    if n.dot(p - (hc + Vector((0, 0, z * 0.3)))) < 0:
+        n = -n
+    return n.normalized()
+
+
+def hairline(a_deg):
+    a = abs(((a_deg + 180) % 360) - 180)
+    return lerp_table(HAIRLINE, a)[0]
+
+
+def hair_grow(a_deg, z):
+    """머리카락 두께: 뒤통수와 정수리 쪽이 더 부풀었다."""
+    a = math.radians(a_deg)
+    return 0.012 + 0.012 * max(0.0, -math.cos(a)) + 0.008 * max(0.0, min(1.0, (z - 0.06) / 0.08))
+
+
+# 소매 단면 (어깨에서 손 쪽 거리 x, 앞뒤 반지름, 위아래 반지름, 아래로 늘어진 길이). 손목 쪽이 넓게 벌어지고 아래로 처진다
+SLEEVE = [   # (x, 앞뒤 반지름, 팔 위로 반지름, 팔 아래로 반지름, 아래로 늘어진 길이): 윗면은 팔에 붙고 아랫면만 넓게 처진다
+    (0.11, 0.052, 0.030, 0.050, 0.0),
+    (0.16, 0.058, 0.036, 0.058, 0.0),
+    (0.23, 0.064, 0.042, 0.068, 0.0),
+    (0.32, 0.070, 0.046, 0.078, 0.0),
+    (0.42, 0.079, 0.050, 0.088, 0.012),
+    (0.50, 0.088, 0.054, 0.096, 0.06),
+    (0.56, 0.097, 0.058, 0.103, 0.11),
+    (0.605, 0.105, 0.062, 0.110, 0.15),
+]
+SLEEVE_DROP = 0.15
+
+
+def sleeve_ring(sx, x, cy, cz, grow=0.0, n=12):
+    """소매 고리: 점들, 점마다 늘어진 비율(0~1). 아랫부분이 늘어져 넓은 소매 자락이 된다."""
+    ry, rt, rb, drop = lerp_table(SLEEVE, x)
+    pts, fr = [], []
+    for k in range(n):
+        ph = 2 * math.pi * k / n
+        c, sn = math.cos(ph), math.sin(ph)
+        d = drop * (-sn) ** 1.5 if sn < 0 else 0.0
+        rz = rt if sn >= 0 else rb
+        pts.append(Vector((sx * (x + d * 0.15), cy + (ry + grow) * c, cz + (rz + grow) * sn - d)))
+        fr.append(d / SLEEVE_DROP)
+    return pts, fr
 
 
 def skirt_point(theta_deg, z, scale=1.0):
@@ -201,15 +298,22 @@ def spring_chains(arm):
     for k, th in enumerate(SKIRT_CHAINS):
         chains.append((f"spr_skirt{k}", "pelvis", [skirt_point(th, z) for z in SKIRT_JOINTS]))
     # 머리띠 끈: 뒤통수 왼쪽 매듭에서 등 위로 길게
-    knot = hc + Vector((0.035, 0.145, 0.05))
+    knot = hc + Vector((0.024, 0.152, 0.1))
     chains.append(("spr_bandA", "Head", [knot + Vector(v) for v in
                    ((0, 0, 0), (0.01, 0.03, -0.1), (0.016, 0.042, -0.2), (0.02, 0.048, -0.3), (0.024, 0.05, -0.4))]))
     chains.append(("spr_bandB", "Head", [knot + Vector(v) for v in
                    ((-0.022, 0, 0), (-0.02, 0.028, -0.09), (-0.017, 0.04, -0.18), (-0.014, 0.046, -0.28))]))
+    # 넓은 소매 자락: 팔꿈치 아래에서 손목 쪽으로 늘어진 부분 (팔뚝에 매달려 중력·관성으로 흔들린다)
+    B = arm.data.bones
+    for s, sx in (("l", 1), ("r", -1)):
+        sh = B[f"upperarm_{s}"].head_local
+        cy, cz = sh.y, sh.z - 0.004
+        chains.append((f"spr_sleeve{s}", f"lowerarm_{s}", [Vector((sx * x, cy, cz + z)) for x, z in
+                       ((0.47, -0.082), (0.54, -0.16), (0.60, -0.245))]))
     # 옆머리: 관자놀이에서 턱 아래까지
     for s, sx in (("l", 1), ("r", -1)):
-        chains.append((f"spr_lock{s}", "Head", [hc + Vector(v) for v in
-                       ((sx * 0.1, -0.072, 0.055), (sx * 0.109, -0.08, -0.03), (sx * 0.112, -0.076, -0.115))]))
+        chains.append((f"spr_lock{s}", "Head", [head_point(hc, sx * 56, 0.052, 0.024),
+                       hc + Vector((sx * 0.113, -0.068, -0.03)), hc + Vector((sx * 0.098, -0.062, -0.122))]))
     return chains
 
 
@@ -248,6 +352,93 @@ def chain_w(name, i, nbones, frac):
 
 
 # ---------------------------------------------------------------- 몸
+def build_head(B, arm, pal, hc):
+    """머리 3판: 각진 타원 단면으로 깎은 얼굴(갸름한 턱, 평평한 얼굴 앞면), 아몬드 눈·각진 눈썹·콧날·입선,
+    이마선이 있는 머리카락(뒷머리 끝은 뾰족한 가닥), 이마를 덮는 앞머리 가닥, 상투·끈·비녀, 머리띠."""
+    trim, trim2, skin, hair = pal["trim"], pal["trim_dark"], pal["skin"], pal["hair"]
+    HW = {"Head": 1.0}
+    nk = B.head["neck_01"]
+    loft(B, "Neck", [ellipse(0, nk.y, z, 0.054, 0.053, 8) for z in (1.47, 1.53, 1.60)],
+         [{"neck_01": 1.0}, {"neck_01": 1.0}, {"neck_01": 0.4, "Head": 0.6}], skin)
+    # 얼굴·머리통: 14각 고리 11개
+    angles = [360.0 * k / 14 for k in range(14)]
+    rings = [[head_point(hc, a, z) for a in angles] for z, *_ in HEAD]
+    loft(B, "Face", rings, [HW] * len(rings), skin, cap0=True, cap1=True)
+
+    def on_face(x, z, lift):
+        return Vector((hc.x + x, face_y(hc, x, z) - lift, hc.z + z))
+
+    for side in (1, -1):
+        # 눈: 바깥 끝이 살짝 올라간 아몬드 흰자, 검은 눈동자, 빛 한 점, 굵은 윗눈꺼풀 선
+        ex, ez = side * 0.040, 0.016
+
+        def eye_poly(name, shape, lift, mat, mirror=True):
+            pts = [on_face(ex + (side if mirror else 1) * u, ez + v, lift) for u, v in shape]
+            if side < 0 and mirror:
+                pts.reverse()
+            mesh_part(B, name, pts, [tuple(range(len(pts)))], [HW] * len(pts), [mat], solid=0.002)
+
+        eye_poly(f"EyeWhite_{side}", [(-0.021, -0.001), (-0.012, 0.008), (0.002, 0.0105), (0.016, 0.0085), (0.023, 0.004),
+                                      (0.014, -0.005), (0.0, -0.0075), (-0.012, -0.006)], 0.0012, pal["eye_white"])
+        eye_poly(f"Eye_{side}", [(-0.0068 * math.cos(math.radians(a)) + 0.001, 0.0016 + 0.0086 * math.sin(math.radians(a)))
+                                 for a in range(0, 360, 45)], 0.0022, pal["eye"])
+        eye_poly(f"EyeLight_{side}", [(0.0012, 0.0042), (0.0048, 0.0042), (0.0048, 0.0078), (0.0012, 0.0078)], 0.0032,
+                 pal["eye_white"], mirror=False)
+        lid = [(-0.022, 0.0), (-0.012, 0.0095), (0.002, 0.012), (0.016, 0.0098), (0.027, 0.0064)]
+        lpts = [on_face(ex + side * u, ez + v, 0.003) for u, v in lid]
+        strip(B, f"EyeLid_{side}", lpts, [0.0015, 0.0036, 0.0042, 0.0036, 0.0016], 0.003, hair, [HW] * 5,
+              normals=[face_normal(hc, ex + side * u, ez + v) for u, v in lid])
+        # 눈썹: 안쪽은 낮고 바깥으로 치켜 올라간 굵은 눈썹
+        bx = [(0.015, 0.041), (0.040, 0.049), (0.068, 0.052)]
+        pts = [on_face(side * x, z, 0.003) for x, z in bx]
+        strip(B, f"Brow_{side}", pts, [0.012, 0.011, 0.005], 0.006, hair, [HW] * 3,
+              normals=[face_normal(hc, side * x, z) for x, z in bx])
+        # 귀
+        rx, ry, cy = lerp_table(HEAD, -0.008)
+        B.box("Head", (0.016, 0.03, 0.044), hc + Vector((side * (rx + 0.004), cy + 0.012, 0.0)), skin)
+    # 콧날: 미간에서 코끝으로 내려오는 쐐기
+    top, tip = on_face(0, 0.022, 0.001), on_face(0, -0.022, 0.017)
+    wl, wr, bot = on_face(0.012, -0.027, 0.005), on_face(-0.012, -0.027, 0.005), on_face(0, -0.032, 0.006)
+    mesh_part(B, "Nose", [top, tip, wl, wr, bot], [(0, 1, 2), (0, 3, 1), (1, 4, 2), (1, 3, 4), (0, 2, 4, 3)], [HW] * 5, [skin])
+    # 입: 가는 선
+    mx = [(-0.016, -0.0615), (0.0, -0.063), (0.016, -0.0615)]
+    strip(B, "Mouth", [on_face(x, z, 0.001) for x, z in mx], [0.0035] * 3, 0.003, pal["mouth"], [HW] * 3,
+          normals=[face_normal(hc, x, z) for x, z in mx])
+
+    # 머리카락: 이마선에서 정수리까지 7고리, 뒷머리 끝은 뾰족한 가닥
+    ha = [360.0 * k / 18 for k in range(18)]
+    rings = []
+    for k in range(7):
+        t = k / 6
+        ring = []
+        for j, a in enumerate(ha):
+            z0 = hairline(a)
+            z = z0 + (0.152 - z0) * t ** 1.1
+            if k == 0 and abs(((a + 180) % 360) - 180) > 118:
+                z += -0.017 if j % 2 == 0 else 0.004
+            ring.append(head_point(hc, a, min(z, 0.146), hair_grow(a, z)) + Vector((0, 0, max(0.0, z - 0.146))))
+        rings.append(ring)
+    loft(B, "HairCap", rings, [HW] * len(rings), hair, cap1=True)
+    # 상투: 정수리의 둥근 머리 묶음 + 청회색 끈 + 금빛 비녀
+    B.sphere("Head", 0.046, hc + Vector((0, 0.03, 0.176)), hair, scale=(1, 1, 0.86))
+    B.segment("Head", 0.04, 0.035, trim, a=hc + Vector((0, 0.028, 0.144)), b=hc + Vector((0, 0.03, 0.161)), verts=10)
+    pin_a, pin_b = hc + Vector((-0.088, 0.037, 0.19)), hc + Vector((0.092, 0.024, 0.168))
+    B.segment("Head", 0.0055, 0.0045, pal["brass"], a=pin_a, b=pin_b, verts=6)
+    B.sphere("Head", 0.0095, pin_a, pal["brass"])
+    # 머리띠: 이마는 피부 위, 옆·뒤는 머리카락 위를 감는다. 앞이 낮고 뒤가 조금 높다
+    rings = []
+    for dz in (0.0, 0.03):
+        ring = []
+        for a in ha:
+            z = 0.058 + 0.03 * (1 - math.cos(math.radians(a))) / 2 + dz
+            g = (hair_grow(a, z) if z + 0.01 > hairline(a) else 0.0) + 0.004
+            ring.append(head_point(hc, a, z, g))
+        rings.append(ring)
+    loft(B, "Headband", rings, [HW, HW], trim, solid=0.006)
+    knot = hc + Vector((0.024, 0.152, 0.1))
+    B.box("Head", (0.046, 0.028, 0.038), knot + Vector((0, 0.008, 0)), trim2)
+
+
 def build_player(B, arm, pal):
     H, T = B.head, B.tail
     robe, trim, trim2 = pal["robe"], pal["trim"], pal["trim_dark"]
@@ -289,34 +480,11 @@ def build_player(B, arm, pal):
     loft(B, "Torso", rings, wts, robe, cap1=True)
 
     # ── 목·머리 ──
-    nk = H["neck_01"]
-    loft(B, "Neck", [ellipse(0, nk.y, z, 0.05, 0.048, 8) for z in (1.47, 1.53, 1.60)],
-         [{"neck_01": 1.0}, {"neck_01": 1.0}, {"neck_01": 0.4, "Head": 0.6}], pal["skin"])
-    B.sphere("Head", 0.12, hc, pal["skin"], scale=(0.93, 1.0, 1.1))
-    for side in (1, -1):
-        B.box("Head", (0.02, 0.035, 0.05), hc + Vector((side * 0.106, 0.0, -0.01)), pal["skin"])                       # 귀
-        B.box("Head", (0.03, 0.012, 0.019), hc + Vector((side * 0.042, -0.108, -0.01)), pal["eye"])                      # 눈
-        B.box("Head", (0.046, 0.012, 0.011), hc + Vector((side * 0.046, -0.105, 0.022)), pal["hair"],
-              rot=(0, math.radians(-side * 12), 0))                                                                       # 눈썹
-    B.box("Head", (0.018, 0.02, 0.03), hc + Vector((0, -0.121, -0.035)), pal["skin"])                                     # 코
-    B.box("Head", (0.026, 0.008, 0.006), hc + Vector((0, -0.106, -0.068)), pal["mouth"])                                 # 입
-    # 머리카락: 윗머리, 뒷머리(목덜미까지), 상투와 청색 끈
-    B.sphere("Head", 0.128, hc + Vector((0, 0.02, 0.05)), pal["hair"], scale=(1, 1, 0.75))
-    B.sphere("Head", 0.118, hc + Vector((0, 0.04, -0.02)), pal["hair"], scale=(0.98, 0.9, 0.92))
-    B.sphere("Head", 0.052, hc + Vector((0, 0.03, 0.172)), pal["hair"])
-    B.segment("Head", 0.04, 0.036, trim, a=hc + Vector((0, 0.026, 0.128)), b=hc + Vector((0, 0.028, 0.148)), verts=10)
-    # 가르마에서 양옆으로 넘긴 앞머리 (머리띠 위)
-    for side in (1, -1):
-        B.panel("Head", hc + Vector((side * 0.012, -0.108, 0.098)), hc + Vector((side * 0.07, -0.098, 0.066)), 0.034, 0.026, 0.012,
-                pal["hair"], side=Vector((0, 0, 1)))
-    # 머리띠: 이마를 감는 청회색 띠 + 뒤통수 매듭
-    band = [ellipse(0, hc.y + 0.02, hc.z + z, 0.133, 0.134, 14) for z in (0.033, 0.068)]
-    loft(B, "Headband", band, [{"Head": 1.0}, {"Head": 1.0}], trim)
-    B.box("Head", (0.05, 0.03, 0.04), hc + Vector((0.025, 0.15, 0.05)), trim2)
+    build_head(B, arm, pal, hc)
 
     # ── 흔들림 띠: 머리띠 끈, 옆머리 ──
     for name, parent, pts in spring_chains(arm):
-        if name.startswith("spr_skirt"):
+        if name.startswith("spr_skirt") or name.startswith("spr_sleeve"):
             continue
         nb = len(pts) - 1
         cpts, cws, widths = [], [], []
@@ -331,8 +499,21 @@ def build_player(B, arm, pal):
             widths = [0.036 - 0.008 * k / (m - 1) for k in range(m)]
             strip(B, name, cpts, widths, 0.008, trim, cws, side=AX)
         else:
-            widths = [0.038 - 0.02 * k / (m - 1) for k in range(m)]
-            strip(B, name, cpts, widths, 0.018, pal["hair"], cws, side=AY)
+            # 옆머리: 가르마 옆에서 머리 위를 쓸어 넘겨(머리에 고정) 머리띠 위를 지나 관자놀이에서 늘어진다(흔들림 뼈)
+            sx = 1 if name.endswith("l") else -1
+            sweep = [(8, 0.13), (24, 0.116), (39, 0.094), (49, 0.074)]
+            spts, snrm = [], []
+            for a, z in sweep:
+                g = hair_grow(sx * a, z) + 0.009 if z > hairline(sx * a) else 0.02
+                spts.append(head_point(hc, sx * a, z, g))
+                snrm.append(head_normal(hc, sx * a, z, g))
+            s0 = Vector((0.55, sx * 0.83, 0.0))
+            cn = []
+            for k in range(m):
+                t = (cpts[min(k + 1, m - 1)] - cpts[max(k - 1, 0)]).normalized()
+                cn.append(t.cross((s0 - t * s0.dot(t)).normalized()))
+            widths = [0.02, 0.028, 0.033, 0.036] + [0.037 - 0.033 * (k / (m - 1)) ** 1.2 for k in range(m)]
+            strip(B, name, spts + cpts, widths, 0.01, pal["hair"], [{"Head": 1.0}] * len(spts) + cws, normals=snrm + cn)
 
     # ── 깃: 왼섶이 오른쪽 허리로 내려가 덮는 청회색 깃, 목 뒤를 두르는 깃, 안쪽 흰 깃 ──
     def collar(name, xs_zs, width, mat, off, thick=0.012):
@@ -368,88 +549,117 @@ def build_player(B, arm, pal):
         loft(B, f"Sash{k}", rings, wts, trim if k != 1 else trim2)
     collar("SashCross", [(-0.11, 1.03), (-0.04, 1.07), (0.03, 1.11), (0.1, 1.145)], 0.045, trim, 0.027)
 
-    # ── 도포 자락: 허리띠 아래에서 정강이까지, 앞에서 왼섶이 오른섶을 덮는다. 흔들림 뼈 8줄에 실린다 ──
+    # ── 도포 자락: 허리띠 아래에서 정강이까지, 앞에서 왼섶이 오른섶을 덮는다. 흔들림 뼈 12줄에 실린다 ──
+    #    양옆이 허리띠 아래까지 트여 있다(옆트임): 앞자락 두 쪽과 뒷자락이 따로 펄럭여, 무릎을 높이 들어도
+    #    앞자락만 무릎을 타고 넘고 뒷자락은 뒤로 흐른다. 트임 가장자리도 앞섶처럼 청회색 단을 두른다.
     rows = [1.04, 0.97, 0.9, 0.8, 0.72, 0.645, 0.57, 0.49, 0.41, 0.385, 0.33]
     ncol = 41
     thetas = [20 - 10 * j for j in range(ncol)]             # 오른섶 끝(+20°)에서 시작해 오른쪽·뒤·왼쪽을 돌아 왼섶 끝(-20°)까지
-    rings, wts = [], []
-    for z in rows:
-        ring, wrow = [], []
-        for j, th in enumerate(thetas):
-            scale = 0.975 if j <= 4 else 0.99 if j == 5 else 1.03 if j >= 36 else 1.01 if j == 35 else 1.0
-            ring.append(skirt_point(th, z, scale))
-            # 줄 가중치: 각도로 이웃 두 줄 사이를 섞는다. 겹치는 앞섶은 각자 자기 쪽 줄만 따른다
-            a = ((th + 180) % 360) - 180
-            # 겹치는 앞섶: 자기 쪽 줄을 주로 따르되 반대쪽 앞 줄도 각도만큼 섞는다.
-            # 한 줄만 따르면 반대쪽 허벅지가 앞으로 나올 때 바깥 섶을 뚫고 나온다.
-            # 허리 근처에서는 두 섶이 거의 같이 움직여 벌어지지 않고, 밑단으로 갈수록 갈라질 수 있다.
-            open_t = min(1.0, max(0.0, (1.04 - z) / 0.6))
-            if j <= 4:
-                w0 = 0.5 * (a + 22.5) / 45
-                w0 = 0.5 + (w0 - 0.5) * open_t
-                cw = {7: 1 - w0, 0: w0}
-            elif j >= 36:
-                w7 = 0.5 * (22.5 - a) / 45
-                w7 = 0.5 + (w7 - 0.5) * open_t
-                cw = {0: 1 - w7, 7: w7}
-            else:
-                cw = {}
-                for ci, ca in enumerate(SKIRT_CHAINS):
-                    d = abs(((a - ca + 180) % 360) - 180)
-                    if d < 45:
-                        cw[ci] = 1 - d / 45
-                tot = sum(cw.values())
-                cw = {k2: v / tot for k2, v in cw.items()}
-            # 높이 가중치: 관절 1.04 / 0.80 / 0.57 / 0.33
-            if z >= 1.04 - 1e-4:
-                wrow.append(seg_w(z, TORSO_KNOTS))
-                continue
-            seg = 0 if z > 0.80 + 1e-4 else 1 if z > 0.57 + 1e-4 else 2
-            at_joint = min(abs(z - 0.80), abs(z - 0.57)) < 1e-4
-            w = {}
-            for ci, v in cw.items():
-                nm = f"spr_skirt{ci}"
-                if at_joint:
-                    w[f"{nm}_{seg}"] = w.get(f"{nm}_{seg}", 0) + v * 0.5
-                    w[f"{nm}_{seg + 1}"] = w.get(f"{nm}_{seg + 1}", 0) + v * 0.5
-                else:
-                    w[f"{nm}_{seg + 1}"] = w.get(f"{nm}_{seg + 1}", 0) + v
-            if z > 0.97:  # 허리 바로 아래는 골반에도 조금 실어 허리띠와 벌어지지 않게
-                w = {k2: v * 0.5 for k2, v in w.items()}
-                w["pelvis"] = 0.5
-            wrow.append(w)
-        rings.append(ring)
-        wts.append(wrow)
+    last = len(SKIRT_CHAINS) - 1
+    front = SKIRT_CHAINS[0]
+    # 조각마다 (시작 열, 끝 열, 따르는 줄): 오른 앞자락(+20°→-90°), 뒷자락(-90°→-270°), 왼 앞자락(-270°→-380°)
+    panels = [("R", 0, 11, [9, 10, 11, 0]), ("B", 11, 29, [3, 4, 5, 6, 7, 8]), ("L", 29, 40, [0, 1, 2, 11])]
     hem_row = len(rows) - 2
 
-    def skirt_mat(i, j):
-        return 1 if i >= hem_row or j == ncol - 2 or j == 0 else 0
-    loft(B, "RobeSkirt", rings, wts, robe, closed=False, mats=[robe, trim], face_mat=skirt_mat, solid=0.011)
+    def skirt_cw(j, z, allowed):
+        """열 j(높이 z)가 따를 줄과 비율. 겹치는 앞섶은 앞 두 줄을, 나머지는 자기 조각의 가까운 두 줄을 섞는다."""
+        a = ((thetas[j] + 180) % 360) - 180
+        # 겹치는 앞섶: 자기 쪽 줄을 주로 따르되 반대쪽 앞 줄도 각도만큼 섞는다.
+        # 한 줄만 따르면 반대쪽 허벅지가 앞으로 나올 때 바깥 섶을 뚫고 나온다.
+        # 허리 근처에서는 두 섶이 거의 같이 움직여 벌어지지 않고, 밑단으로 갈수록 갈라질 수 있다.
+        open_t = min(1.0, max(0.0, (1.04 - z) / 0.6))
+        if j <= 4:
+            w0 = 0.5 * (a + front) / (2 * front)
+            w0 = min(1.0, max(0.0, 0.5 + (w0 - 0.5) * open_t))
+            return {last: 1 - w0, 0: w0}
+        if j >= 36:
+            wl = 0.5 * (front - a) / (2 * front)
+            wl = min(1.0, max(0.0, 0.5 + (wl - 0.5) * open_t))
+            return {0: 1 - wl, last: wl}
+        cw = {}
+        for ci in allowed:
+            d = abs(((a - SKIRT_CHAINS[ci] + 180) % 360) - 180)
+            if d < SKIRT_GAP:
+                cw[ci] = 1 - d / SKIRT_GAP
+        if not cw:  # 트임 가장자리 너머: 조각 안의 가장 가까운 줄
+            ci = min(allowed, key=lambda c: abs(((a - SKIRT_CHAINS[c] + 180) % 360) - 180))
+            cw = {ci: 1.0}
+        tot = sum(cw.values())
+        return {k2: v / tot for k2, v in cw.items()}
 
-    # ── 팔: 흰 소매(팔꿈치 아래까지 넉넉히) → 청회색 소매 끝 → 검은 토시 → 주먹 ──
+    for pname, j0, j1, allowed in panels:
+        rings, wts = [], []
+        for z in rows:
+            ring, wrow = [], []
+            for j in range(j0, j1 + 1):
+                th = thetas[j]
+                scale = 0.975 if j <= 4 else 0.99 if j == 5 else 1.03 if j >= 36 else 1.01 if j == 35 else 1.0
+                ring.append(skirt_point(th, z, scale))
+                # 높이 가중치: 관절 1.04 / 0.80 / 0.57 / 0.33
+                if z >= 1.04 - 1e-4:
+                    wrow.append(seg_w(z, TORSO_KNOTS))
+                    continue
+                cw = skirt_cw(j, z, allowed)
+                seg = 0 if z > 0.80 + 1e-4 else 1 if z > 0.57 + 1e-4 else 2
+                at_joint = min(abs(z - 0.80), abs(z - 0.57)) < 1e-4
+                w = {}
+                for ci, v in cw.items():
+                    nm = f"spr_skirt{ci}"
+                    if at_joint:
+                        w[f"{nm}_{seg}"] = w.get(f"{nm}_{seg}", 0) + v * 0.5
+                        w[f"{nm}_{seg + 1}"] = w.get(f"{nm}_{seg + 1}", 0) + v * 0.5
+                    else:
+                        w[f"{nm}_{seg + 1}"] = w.get(f"{nm}_{seg + 1}", 0) + v
+                if z > 0.97:  # 허리 바로 아래는 골반에도 조금 실어 허리띠와 벌어지지 않게
+                    w = {k2: v * 0.5 for k2, v in w.items()}
+                    w["pelvis"] = 0.5
+                wrow.append(w)
+            rings.append(ring)
+            wts.append(wrow)
+        nface = j1 - j0
+
+        def skirt_mat(i, jj, nface=nface):
+            return 1 if i >= hem_row or jj == 0 or jj == nface - 1 else 0
+        loft(B, f"RobeSkirt{pname}", rings, wts, robe, closed=False, mats=[robe, trim], face_mat=skirt_mat, solid=0.011)
+
+    # ── 팔: 어깨에서 비스듬히 이어진 흰 소매 → 손목 쪽으로 넓게 벌어져 아래로 처진 소매 자락(흔들림 뼈 spr_sleeve)
+    #        → 청회색 소매 끝 → 검은 토시 → 주먹 ──
     for s, sx in (("l", 1), ("r", -1)):
-        knots = [(0.14, f"clavicle_{s}"), (0.22, f"upperarm_{s}"), (0.42, f"upperarm_{s}"), (0.51, f"lowerarm_{s}"),
+        knots = [(0.12, f"clavicle_{s}"), (0.21, f"upperarm_{s}"), (0.42, f"upperarm_{s}"), (0.51, f"lowerarm_{s}"),
                  (0.70, f"lowerarm_{s}"), (0.76, f"hand_{s}")]
         sh = H[f"upperarm_{s}"]
-        cy, cz = sh.y, sh.z
+        cy, cz = sh.y, sh.z - 0.004
+        chain = f"spr_sleeve{s}"
+
+        def sleeve_w(x, f, knots=knots, chain=chain):
+            base = seg_w(x, knots)
+            if f <= 1e-4:
+                return base
+            q = min(1.0, max(0.0, (f - 0.4) / 0.6))
+            w = {k: v * (1 - f) for k, v in base.items()}
+            w[f"{chain}_1"] = w.get(f"{chain}_1", 0) + f * (1 - q)
+            w[f"{chain}_2"] = w.get(f"{chain}_2", 0) + f * q
+            return w
+
         rings, wts = [], []
-        for x, ry, rz in ((0.15, 0.078, 0.085), (0.22, 0.086, 0.09), (0.32, 0.094, 0.096), (0.42, 0.1, 0.098),
-                          (0.49, 0.096, 0.094), (0.56, 0.09, 0.088), (0.605, 0.082, 0.08)):
-            rings.append(ring_x(sx * x, cy, cz - 0.004, ry, rz, 10))
-            wts.append(seg_w(x, knots))
-        loft(B, f"Sleeve_{s}", rings, wts, robe)
-        # 어깨 청회색 단 (겉옷 진동둘레)
-        loft(B, f"ShoulderTrim_{s}", [ring_x(sx * x, cy, cz - 0.004, 0.084, 0.091, 10) for x in (0.175, 0.205)],
-             [seg_w(0.175, knots), seg_w(0.205, knots)], trim)
-        loft(B, f"Cuff_{s}", [ring_x(sx * x, cy, cz - 0.004, 0.085, 0.083, 10) for x in (0.585, 0.618)],
-             [seg_w(0.585, knots), seg_w(0.618, knots)], trim)
+        for x in (0.11, 0.16, 0.23, 0.32, 0.42, 0.47, 0.52, 0.565, 0.605):
+            pts, fr = sleeve_ring(sx, x, cy, cz)
+            rings.append(pts)
+            wts.append([sleeve_w(x, f) for f in fr])
+        loft(B, f"Sleeve_{s}", rings, wts, robe, solid=0.006)
+        rings, wts = [], []
+        for x in (0.586, 0.618):
+            pts, fr = sleeve_ring(sx, x, cy, cz, grow=0.005)
+            rings.append(pts)
+            wts.append([sleeve_w(min(x, 0.605), f) for f in fr])
+        loft(B, f"Cuff_{s}", rings, wts, trim, solid=0.004)
         # 토시
         rings, wts = [], []
         for x, r in ((0.6, 0.058), (0.64, 0.056), (0.7, 0.051), (0.745, 0.047)):
-            rings.append(ring_x(sx * x, cy - 0.003, cz - 0.003, r, r * 0.92, 8))
+            rings.append(ring_x(sx * x, cy - 0.003, cz + 0.001, r, r * 0.92, 8))
             wts.append(seg_w(x, knots))
         loft(B, f"Bracer_{s}", rings, wts, pal["bracer"])
-        loft(B, f"BracerBand_{s}", [ring_x(sx * x, cy - 0.003, cz - 0.003, 0.06, 0.056, 8) for x in (0.612, 0.628)],
+        loft(B, f"BracerBand_{s}", [ring_x(sx * x, cy - 0.003, cz + 0.001, 0.06, 0.056, 8) for x in (0.612, 0.628)],
              [seg_w(0.612, knots)] * 2, pal["bracer_band"])
         # 주먹 (손 뼈 하나에 고정: 칼자루를 감싼 모양)
         hand = H[f"hand_{s}"].lerp(T[f"hand_{s}"], 0.45)
