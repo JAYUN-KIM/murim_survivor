@@ -98,6 +98,12 @@ public static class CharacterAnimationSetup
             // 제자리 도약: 땅을 박차는 장면부터 무릎 당기기까지만
             var takeoff = S("Takeoff", "Takeoff", 1.3f);
             Exit(takeoff, air, 0.8f, 0.15f);
+            // 경공 도약: 0.1초 깊게 웅크렸다가(땅에서 준비) 박차 올라 앞무릎을 높이 들고 두 팔을 날개처럼 편다 (Blender에서 만든 동작)
+            if (C("Qinggong_Leap") != null)
+            {
+                var leap = S("Leap", "Qinggong_Leap", 1f);
+                Exit(leap, air, 0.92f, 0.25f);
+            }
             // 공중 대시·벽 점프 = 앞으로 한 바퀴 공중제비 (몸을 뻗어 뛰어드는 장면부터 웅크려 돌아오는 장면까지)
             var flip = S("Flip", "Flip", 2.0f);
             Exit(flip, air, 0.88f, 0.12f);

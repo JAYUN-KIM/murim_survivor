@@ -1,14 +1,19 @@
 # 정파 무인(Player)과 마교도(Enemy)를 Quaternius UAL1 뼈대(CC0)에 입혀 애니메이션과 함께 내보낸다.
 # 실행: blender --background --factory-startup --python Tools/Blender/make_characters.py -- Assets/Models
 # 원본: Tools/Blender/Source/UAL1_Standard.fbx (Quaternius Universal Animation Library, CC0)
-# 몸은 뼈마다 하나씩 붙는 저폴리 조각(강체 스키닝). 정면은 Blender -Y.
-import bpy, math, os, sys
+# 마교도 몸은 뼈마다 하나씩 붙는 저폴리 조각(강체 스키닝), 주인공은 player_outfit.py의 이어진 옷 메시. 정면은 Blender -Y.
+import bpy
+import bmesh, math, os, sys
 from mathutils import Vector, Matrix, Quaternion
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = os.path.abspath(argv[0] if argv else "Assets/Models")
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "Source", "UAL1_Standard.fbx")
+sys.path.insert(0, HERE)
+import importlib
+import player_outfit as PO  # 주인공 옷차림 2판·흔들림 뼈·경공 도약
+importlib.reload(PO)
 os.makedirs(OUT, exist_ok=True)
 
 # Unity에서 쓸 동작만 남기고 이름을 짧게 바꾼다
@@ -64,6 +69,31 @@ class Builder:
         bpy.ops.mesh.primitive_cube_add(size=1, location=loc, rotation=rot)
         o = bpy.context.active_object
         o.scale = size
+        return self._finish(o, bone, material)
+
+    def panel(self, bone, top, bot, w1, w2, t, material, side=Vector((1, 0, 0))):
+        """top(윗변 가운데)→bot(아랫변 가운데)로 내려가는 사다리꼴 판. 폭은 side 방향, 두께 t. 옷자락·깃 장식용"""
+        down = bot - top
+        s = side.normalized()
+        n = s.cross(down).normalized() * (t / 2)
+        v = []
+        for p, w in ((top, w1), (bot, w2)):
+            for sx in (-1, 1):
+                for sn in (-1, 1):
+                    v.append(tuple(p + s * (sx * w / 2) + n * sn))
+        faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+        me = bpy.data.meshes.new("Panel")
+        me.from_pydata(v, [], faces)
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.to_mesh(me)
+        bm.free()
+        o = bpy.data.objects.new("Panel", me)
+        bpy.context.scene.collection.objects.link(o)
+        bpy.ops.object.select_all(action="DESELECT")
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o
         return self._finish(o, bone, material)
 
     def sphere(self, bone, r, loc, material, scale=(1, 1, 1)):
@@ -586,10 +616,22 @@ def make_body(B, pal, enemy):
         # 도포 자락(허벅지에 붙어 걸을 때 함께 흔들림)
         th, ca = H[f"thigh_{s}"], H[f"calf_{s}"]
         side = 1 if s == "l" else -1
-        B.box(f"thigh_{s}", (0.2, 0.05, 0.5), mid(th, ca, 0.62) + Vector((side * 0.02, -0.1, 0)), robe)
-        B.box(f"thigh_{s}", (0.2, 0.05, 0.5), mid(th, ca, 0.62) + Vector((side * 0.02, 0.1, 0)), robe)
-        B.box(f"thigh_{s}", (0.05, 0.2, 0.5), mid(th, ca, 0.62) + Vector((side * 0.11, 0, 0)), robe)
-        B.box(f"thigh_{s}", (0.21, 0.21, 0.05), mid(th, ca, 0.62) + Vector((side * 0.02, 0, -0.25)), trim)
+        # 종아리 중간까지 내려오며 아래로 넓어지는 앞·뒤·옆 자락. 앞자락 안쪽 가장자리와 밑단에 청색 단
+        bz = mid(ca, H[f"foot_{s}"], 0.4).z
+        X, Y, up = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 0.055))
+        t = 0.022
+        for fy, w1, w2 in ((-1, 0.17, 0.23), (1, 0.18, 0.24)):
+            top = Vector((th.x + side * 0.02, th.y + fy * 0.105, th.z - 0.02))
+            bot = Vector((th.x + side * 0.045, th.y + fy * 0.135, bz))
+            B.panel(f"thigh_{s}", top, bot, w1, w2, t, robe, side=X)
+            B.panel(f"thigh_{s}", bot + up, bot, w2 + 0.004, w2 + 0.004, t + 0.008, trim, side=X)
+            if fy < 0:  # 앞자락 여밈 선
+                edge = Vector((0, fy * 0.003, 0))
+                B.panel(f"thigh_{s}", top - X * side * (w1 / 2 - 0.016) + edge, bot - X * side * (w2 / 2 - 0.016) + edge, 0.032, 0.032, t + 0.006, trim, side=X)
+        top = Vector((th.x + side * 0.115, th.y, th.z - 0.02))
+        bot = Vector((th.x + side * 0.155, th.y, bz))
+        B.panel(f"thigh_{s}", top, bot, 0.19, 0.25, t, robe, side=Y)
+        B.panel(f"thigh_{s}", bot + up, bot, 0.254, 0.254, t + 0.008, trim, side=Y)
 
     # 허리·몸통
     pel = H["pelvis"]
@@ -615,6 +657,8 @@ def make_body(B, pal, enemy):
     for s in ("l", "r"):
         B.segment(f"upperarm_{s}", 0.075, 0.085, robe)
         if not enemy:
+            uh, ut = H[f"upperarm_{s}"], T[f"upperarm_{s}"]
+            B.segment(f"upperarm_{s}", 0.088, 0.09, trim, a=mid(uh, ut, 0.04), b=mid(uh, ut, 0.13))
             lh, lt = H[f"lowerarm_{s}"], T[f"lowerarm_{s}"]
             B.segment(f"lowerarm_{s}", 0.085, 0.09, robe, a=lh, b=mid(lh, lt, 0.5))
             B.segment(f"lowerarm_{s}", 0.092, 0.092, trim, a=mid(lh, lt, 0.44), b=mid(lh, lt, 0.52))
@@ -634,6 +678,12 @@ def make_body(B, pal, enemy):
         B.sphere("Head", 0.128, head_c + Vector((0, 0.02, 0.05)), hair, scale=(1, 1, 0.75))
         B.segment("Head", 0.126, 0.126, trim, a=head_c + Vector((0, 0.005, 0.035)), b=head_c + Vector((0, 0.005, 0.065)), verts=14)
         B.sphere("Head", 0.055, head_c + Vector((0, 0.03, 0.17)), hair)
+        B.sphere("Head", 0.118, head_c + Vector((0, 0.035, -0.015)), hair, scale=(0.98, 0.9, 0.92))  # 뒷머리
+        for side in (1, -1):
+            B.box("Head", (0.018, 0.035, 0.085), head_c + Vector((side * 0.104, -0.05, -0.006)), hair, rot=(math.radians(-8), math.radians(side * 4), 0))  # 옆머리 (관자놀이에서 광대까지)
+            B.box("Head", (0.03, 0.012, 0.019), head_c + Vector((side * 0.042, -0.108, -0.01)), pal["eye"])  # 눈
+            B.box("Head", (0.046, 0.012, 0.011), head_c + Vector((side * 0.046, -0.105, 0.022)), hair, rot=(0, math.radians(-side * 12), 0))  # 눈썹 (안쪽이 낮게 = 결연한 눈매)
+        B.box("Head", (0.018, 0.02, 0.03), head_c + Vector((0, -0.121, -0.035)), skin)  # 코
         # 뒤로 길게 늘어진 머리띠 끈 두 가닥
         # (매듭은 뒤통수, 끈은 뒤·아래로: X축 +각도면 위쪽 끝이 앞으로 가므로 아래쪽 끝이 뒤로 늘어진다)
         B.box("Head", (0.035, 0.015, 0.3), head_c + Vector((0.035, 0.2, -0.08)), trim, rot=(math.radians(32), math.radians(8), 0))
@@ -647,10 +697,29 @@ def make_body(B, pal, enemy):
     hand = mid(H["hand_r"], T["hand_r"], 0.45)
     steel = pal["steel"]
     if not enemy:
-        B.box("hand_r", (0.04, 0.3, 0.04), hand + Vector((0, 0.07, 0)), dark)          # 손잡이 (두 손으로 쥘 만큼 길게)
-        B.box("hand_r", (0.055, 0.04, 0.055), hand + Vector((0, 0.23, 0)), pal["brass"])  # 칼자루 끝
-        B.box("hand_r", (0.16, 0.035, 0.05), hand + Vector((0, -0.09, 0)), pal["brass"])  # 코등이
-        B.box("hand_r", (0.045, 0.85, 0.014), hand + Vector((0, -0.53, 0)), steel)     # 칼날
+        # 기준 그림의 직검(劍). 칼날 폭은 X, 두께는 Z, 칼끝은 -Y
+        Yd = Vector((0, 1, 0))
+        brass, wrap = pal["brass"], pal["wrap"]
+        B.segment("hand_r", 0.021, 0.021, dark, a=hand + Yd * -0.075, b=hand + Yd * 0.205, verts=8)       # 손잡이 (두 손으로 쥘 만큼)
+        for k in range(6):                                                                                 # 감은 끈
+            y = -0.055 + k * 0.045
+            B.segment("hand_r", 0.0235, 0.0235, wrap, a=hand + Yd * y, b=hand + Yd * (y + 0.016), verts=8)
+        B.segment("hand_r", 0.026, 0.03, brass, a=hand + Yd * 0.2, b=hand + Yd * 0.235, verts=8)          # 자루끝
+        B.sphere("hand_r", 0.022, hand + Yd * 0.245, brass, scale=(1, 0.8, 1))
+        pom = hand + Yd * 0.25
+        B.box("hand_r", (0.007, 0.007, 0.07), pom + Vector((0, 0.008, -0.045)), pal["tassel"])             # 수술 끈
+        B.sphere("hand_r", 0.014, pom + Vector((0, 0.008, -0.085)), pal["jade"])                           # 옥구슬
+        B.segment("hand_r", 0.007, 0.026, pal["tassel"], a=pom + Vector((0, 0.008, -0.095)), b=pom + Vector((0, 0.008, -0.22)), verts=6)  # 붉은 수술
+        g = hand + Yd * -0.092
+        B.box("hand_r", (0.055, 0.04, 0.05), g, brass)                                                     # 코등이 가운데 (금)
+        for side in (1, -1):                                                                               # 칼끝 쪽으로 휜 옥 날개 + 금 테
+            B.box("hand_r", (0.062, 0.026, 0.034), g + Vector((side * 0.048, -0.014, 0)), pal["jade"], rot=(0, 0, math.radians(-24 * side)))
+            B.box("hand_r", (0.014, 0.03, 0.038), g + Vector((side * 0.074, -0.026, 0)), brass, rot=(0, 0, math.radians(-24 * side)))
+        for fz in (1, -1):                                                                                 # 양면에 옥
+            B.box("hand_r", (0.024, 0.024, 0.008), g + Vector((0, 0, fz * 0.026)), pal["jade"], rot=(0, 0, math.radians(45)))
+        B.segment("hand_r", 0.03, 0.026, brass, a=hand + Yd * -0.112, b=hand + Yd * -0.13, verts=4, scale_xy=(1, 0.45))   # 칼날 밑 테
+        B.segment("hand_r", 0.026, 0.021, steel, a=hand + Yd * -0.13, b=hand + Yd * -0.86, verts=4, scale_xy=(1, 0.24))   # 칼날 (가운데 등이 선 마름모)
+        B.segment("hand_r", 0.021, 0.0006, steel, a=hand + Yd * -0.86, b=hand + Yd * -0.955, verts=4, scale_xy=(1, 0.24))  # 칼끝
     else:
         B.box("hand_r", (0.04, 0.18, 0.04), hand + Vector((0, 0.02, 0)), dark)
         B.box("hand_r", (0.1, 0.62, 0.016), hand + Vector((-0.02, -0.4, 0)), steel, rot=(0, 0, math.radians(4)))
@@ -660,9 +729,16 @@ def make_body(B, pal, enemy):
 
 def export(name, pal_fn, enemy):
     arm = load_rig(with_mixamo=not enemy)  # 적은 Mixamo 검 동작이 필요 없다
+    if not enemy:
+        # 주인공: 경공 도약 동작, 옷자락·머리띠·옆머리 흔들림 뼈, 기준 그림 옷차림 (player_outfit.py)
+        PO.make_leap_action(arm, _rotate_about_joint, _set_action)
+        PO.add_spring_bones(arm)
     pal = pal_fn()  # 재질은 씬을 비운 뒤에 만들어야 한다
     B = Builder(arm)
-    make_body(B, pal, enemy)
+    if enemy:
+        make_body(B, pal, enemy)
+    else:
+        PO.build_player(B, arm, pal)
     B.build("Body")
     bpy.ops.object.empty_add(type="PLAIN_AXES", location=(0, -0.4, 1.0))
     bpy.context.active_object.name = "FrontMarker"
@@ -698,17 +774,22 @@ def export(name, pal_fn, enemy):
     print("[make_characters] exported", path, "actions:", [a.name for a in bpy.data.actions])
 
 
-def PLAYER(): return {  # 색은 기준 그림(Art/Incoming/Style_Reference.png)에 맞춤
-    "robe": mat("Robe_White", (0.90, 0.89, 0.85)),
-    "trim": mat("Robe_Blue", (0.30, 0.42, 0.60)),
-    "pants": mat("Pants_Charcoal", (0.17, 0.19, 0.24)),
-    "leather": mat("Leather_Brown", (0.36, 0.23, 0.14), rough=0.7),
-    "wrap": mat("Leather_Dark", (0.20, 0.13, 0.08), rough=0.8),
-    "dark": mat("Cloth_Dark", (0.10, 0.12, 0.18)),
-    "skin": mat("Skin", (0.93, 0.76, 0.62)),
+def PLAYER(): return {  # 색은 기준 그림(흰 도포·청회색 단·검은 토시와 장화)에 맞춤
+    "robe": mat("Robe_White", (0.92, 0.91, 0.88)),
+    "trim": mat("Robe_Blue", (0.37, 0.46, 0.60)),
+    "trim_dark": mat("Robe_Blue_Dark", (0.28, 0.36, 0.49)),
+    "pants": mat("Pants_Charcoal", (0.16, 0.17, 0.21)),
+    "boot": mat("Boot_Black", (0.07, 0.07, 0.08), rough=0.6),
+    "bracer": mat("Bracer_Black", (0.09, 0.09, 0.10), rough=0.6),
+    "bracer_band": mat("Bracer_Band", (0.24, 0.29, 0.38)),
+    "skin": mat("Skin", (0.93, 0.78, 0.65)),
     "hair": mat("Hair", (0.05, 0.05, 0.06)),
-    "steel": mat("Steel", (0.80, 0.83, 0.88), rough=0.3, metal=0.9),
+    "eye": mat("Eye_Dark", (0.10, 0.07, 0.05)),
+    "mouth": mat("Mouth", (0.62, 0.36, 0.32)),
+    "steel": mat("Steel", (0.86, 0.88, 0.93), rough=0.22, metal=0.55),
     "brass": mat("Brass", (0.80, 0.62, 0.25), rough=0.4, metal=0.7),
+    "grip": mat("Grip_Brown", (0.22, 0.13, 0.08), rough=0.8),
+    "grip_wrap": mat("Grip_Wrap", (0.34, 0.21, 0.12), rough=0.8),
 }
 export("Player.fbx", PLAYER, enemy=False)
 

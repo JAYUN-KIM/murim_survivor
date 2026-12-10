@@ -60,6 +60,7 @@ namespace Murim.Movement
         string current;
         bool landing;
         bool dead;
+        bool hasLeap;
         float sincePlay; // 전환 요청이 애니메이터에 반영되기 전에 이름을 덮어쓰지 않게
         float upperBusy; // 검 휘두르기가 끝나기 전엔 피격 동작으로 끊지 않는다
 
@@ -67,11 +68,13 @@ namespace Murim.Movement
         {
             if (animator == null) { enabled = false; return; }
             LoadClipInfo();
+            hasLeap = animator.HasState(0, Animator.StringToHash("Leap"));
             animator.applyRootMotion = false;
             motor.StateChanged += OnStateChanged;
             motor.Landed += OnLanded;
             motor.SlideStarted += OnSlideStarted;
             motor.SlideEnded += OnSlideEnded;
+            motor.JumpSquatStarted += OnJumpSquat;
             if (combat != null) combat.Swung += OnSwung;
             if (health != null) { health.Died += OnDied; health.Hurt += OnHurt; }
             Play("Locomotion", 0f);
@@ -79,7 +82,7 @@ namespace Murim.Movement
 
         void OnDestroy()
         {
-            if (motor != null) { motor.StateChanged -= OnStateChanged; motor.Landed -= OnLanded; motor.SlideStarted -= OnSlideStarted; motor.SlideEnded -= OnSlideEnded; }
+            if (motor != null) { motor.StateChanged -= OnStateChanged; motor.Landed -= OnLanded; motor.SlideStarted -= OnSlideStarted; motor.SlideEnded -= OnSlideEnded; motor.JumpSquatStarted -= OnJumpSquat; }
             if (combat != null) combat.Swung -= OnSwung;
             if (health != null) { health.Died -= OnDied; health.Hurt -= OnHurt; }
         }
@@ -106,6 +109,7 @@ namespace Murim.Movement
                     if (from == PlayerMotor.MoveState.Dash) { } // 공중제비를 마저 돌고 컨트롤러가 체공으로 넘긴다
                     else if (from == PlayerMotor.MoveState.WallClimb && motor.Velocity.y > 5f) Play("Flip", 0.06f, 0.05f, true); // 벽 점프
                     else if (motor.IsVaulting) Play("Air", 0.12f); // 담 넘기: 무릎 당긴 채 넘어간다
+                    else if (from == PlayerMotor.MoveState.Grounded && motor.Velocity.y > 2f && current == "Leap") { } // 경공 도약: 웅크린 동작에서 그대로 박차 오른다
                     else if (from == PlayerMotor.MoveState.Grounded && motor.Velocity.y > 2f)
                     {
                         // 제자리 점프는 박차는 동작부터, 달리며 점프하면 바로 무릎 당긴 체공 자세로
@@ -138,6 +142,14 @@ namespace Murim.Movement
             }
             landing = true;
             Play(info.fallHeight >= hardLandHeight ? "LandHard" : "LandSoft", 0.05f, 0f, true);
+        }
+
+        /// <summary>땅에서 점프: 웅크렸다(준비) 박차 오르고 두 팔을 펼치는 경공 도약 (Blender에서 만든 Qinggong_Leap)</summary>
+        void OnJumpSquat()
+        {
+            if (dead || !hasLeap) return;
+            landing = false;
+            Play("Leap", 0.06f, 0f, true);
         }
 
         void OnSlideStarted()
@@ -232,7 +244,7 @@ namespace Murim.Movement
                 current = "Locomotion";
             }
             // 컨트롤러가 Takeoff/Flip 다음 체공으로 넘겼으면 이름을 맞춘다
-            if ((current == "Takeoff" || current == "Flip") && settled && animator.GetCurrentAnimatorStateInfo(0).IsName("Air"))
+            if ((current == "Takeoff" || current == "Flip" || current == "Leap") && settled && animator.GetCurrentAnimatorStateInfo(0).IsName("Air"))
                 current = "Air";
             // 땅 위에서 대시가 끝나 체공 자세로 넘어갔으면 달리기로
             if (grounded && !landing && current == "Air") Play("Locomotion", 0.15f);

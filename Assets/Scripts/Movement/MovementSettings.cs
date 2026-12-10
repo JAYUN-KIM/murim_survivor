@@ -17,6 +17,8 @@ namespace Murim.Movement
 
         [Header("점프·중력")]
         [Tooltip("점프 최고 높이 (m)")] public float jumpHeight = 1.6f;
+        [Tooltip("땅에서 점프할 때 웅크리는 준비 시간 (초). 이 동안 경공 도약 준비 동작이 나오고 끝나면 박차 오른다. 0이면 바로 뜀")] public float jumpSquatTime = 0.1f;
+        [Tooltip("달리면서 점프할 때의 준비 시간 (초). 흐름이 끊기지 않게 조금 짧게")] public float jumpSquatTimeRunning = 0.07f;
         [Tooltip("기본 중력 (m/s²)")] public float gravity = 30f;
         [Tooltip("떨어질 때 중력 배율. 높을수록 착지가 빠르고 묵직하다")] public float fallGravityMultiplier = 1.6f;
         [Tooltip("점프 키를 일찍 떼면 곱해지는 중력 배율 (짧은 점프)")] public float jumpCutMultiplier = 2.5f;

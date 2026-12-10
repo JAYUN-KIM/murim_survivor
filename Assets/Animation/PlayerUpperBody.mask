@@ -125,6 +125,100 @@ AvatarMask:
     m_Weight: 1
   - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head
     m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_bandA_1
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_bandA_1/spr_bandA_2
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_bandA_1/spr_bandA_2/spr_bandA_3
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_bandA_1/spr_bandA_2/spr_bandA_3/spr_bandA_4
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_bandA_1/spr_bandA_2/spr_bandA_3/spr_bandA_4/spr_bandA_end
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_bandB_1
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_bandB_1/spr_bandB_2
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_bandB_1/spr_bandB_2/spr_bandB_3
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_bandB_1/spr_bandB_2/spr_bandB_3/spr_bandB_end
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_lockl_1
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_lockl_1/spr_lockl_2
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_lockl_1/spr_lockl_2/spr_lockl_end
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_lockr_1
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_lockr_1/spr_lockr_2
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spine_01/spine_02/spine_03/neck_01/Head/spr_lockr_1/spr_lockr_2/spr_lockr_end
+    m_Weight: 1
+  - m_Path: Armature/root/pelvis/spr_skirt0_1
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt0_1/spr_skirt0_2
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt0_1/spr_skirt0_2/spr_skirt0_3
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt0_1/spr_skirt0_2/spr_skirt0_3/spr_skirt0_end
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt1_1
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt1_1/spr_skirt1_2
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt1_1/spr_skirt1_2/spr_skirt1_3
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt1_1/spr_skirt1_2/spr_skirt1_3/spr_skirt1_end
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt2_1
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt2_1/spr_skirt2_2
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt2_1/spr_skirt2_2/spr_skirt2_3
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt2_1/spr_skirt2_2/spr_skirt2_3/spr_skirt2_end
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt3_1
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt3_1/spr_skirt3_2
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt3_1/spr_skirt3_2/spr_skirt3_3
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt3_1/spr_skirt3_2/spr_skirt3_3/spr_skirt3_end
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt4_1
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt4_1/spr_skirt4_2
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt4_1/spr_skirt4_2/spr_skirt4_3
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt4_1/spr_skirt4_2/spr_skirt4_3/spr_skirt4_end
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt5_1
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt5_1/spr_skirt5_2
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt5_1/spr_skirt5_2/spr_skirt5_3
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt5_1/spr_skirt5_2/spr_skirt5_3/spr_skirt5_end
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt6_1
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt6_1/spr_skirt6_2
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt6_1/spr_skirt6_2/spr_skirt6_3
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt6_1/spr_skirt6_2/spr_skirt6_3/spr_skirt6_end
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt7_1
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt7_1/spr_skirt7_2
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt7_1/spr_skirt7_2/spr_skirt7_3
+    m_Weight: 0
+  - m_Path: Armature/root/pelvis/spr_skirt7_1/spr_skirt7_2/spr_skirt7_3/spr_skirt7_end
+    m_Weight: 0
   - m_Path: Armature/root/pelvis/thigh_l
     m_Weight: 0
   - m_Path: Armature/root/pelvis/thigh_l/calf_l

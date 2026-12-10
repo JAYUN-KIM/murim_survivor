@@ -17,7 +17,7 @@ using UnityEngine.Rendering;
 /// MovementSettings 에셋은 이미 있으면 덮어쓰지 않는다(조정한 값 보존).
 /// 맵 치수(m): 골목 폭 2.7, 낮은 담 높이 2.0·두께 0.6, 높은 담 높이 5.0·두께 0.8.
 /// </summary>
-public static class MovementTestBuilder
+public static partial class MovementTestBuilder
 {
     const string ScenePath = "Assets/Scenes/Sanmun.unity";
     const string SettingsPath = "Assets/Settings/MovementSettings.asset";
@@ -95,8 +95,8 @@ public static class MovementTestBuilder
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Linear;
         RenderSettings.fogColor = new Color(0.72f, 0.74f, 0.78f);
-        RenderSettings.fogStartDistance = 35f;
-        RenderSettings.fogEndDistance = 120f;
+        RenderSettings.fogStartDistance = 45f;
+        RenderSettings.fogEndDistance = 170f;
 
         var level = new GameObject("Level").transform;
 
@@ -104,8 +104,9 @@ public static class MovementTestBuilder
         var ground = GameObject.CreatePrimitive(PrimitiveType.Cube);
         ground.name = "Ground";
         ground.transform.SetParent(level);
-        ground.transform.position = new Vector3(0f, -0.5f, 11f);
-        ground.transform.localScale = new Vector3(70f, 1f, 70f);
+        // 문파 전체 (약 5배): 바깥 담 x -60~60, z -12~88
+        ground.transform.position = new Vector3(0f, -0.5f, 38f);
+        ground.transform.localScale = new Vector3(130f, 1f, 110f);
         ground.GetComponent<Renderer>().sharedMaterial = mGround;
         ground.isStatic = true;
 
@@ -122,12 +123,8 @@ public static class MovementTestBuilder
         WallLine(alley, "TallWall_WestCap", tall, mPlaster, new Vector3(-16.4f, 0, -3.0f), new Vector3(-16.4f, 0, 0.3f), TallH, TallT, true);
         PlaceGate(alley, gate, mWood, new Vector3(0f, 0f, 0f));
 
-        // ── 바깥 경계(높은 담) ──
-        var outer = Group(level, "Perimeter_외곽");
-        WallLine(outer, "North", tall, mPlaster, new Vector3(-26f, 0, 34f), new Vector3(26f, 0, 34f), TallH, TallT, true);
-        WallLine(outer, "South", tall, mPlaster, new Vector3(-26f, 0, -12f), new Vector3(26f, 0, -12f), TallH, TallT, true);
-        WallLine(outer, "West", tall, mPlaster, new Vector3(-26f, 0, -12f), new Vector3(-26f, 0, 34f), TallH, TallT, true);
-        WallLine(outer, "East", tall, mPlaster, new Vector3(26f, 0, -12f), new Vector3(26f, 0, 34f), TallH, TallT, true);
+        // ── 문파: 바깥 담, 외원과 다른 구역 사이 담, 숙소촌·매화림·연무장·대전·장경각·후산 (MovementTestBuilder.Sect.cs) ──
+        BuildSect(level, low, tall, gate, crate, mPlaster, mStone, mWood, mRoof);
 
         // ── 마당 ──
         var yard = Group(level, "Courtyard_마당");
@@ -246,6 +243,10 @@ public static class MovementTestBuilder
         spawner.enemyPrefab = enemyPrefab;
         spawner.player = player.transform;
         spawner.experience = exp;
+        spawner.areaMin = new Vector2(SectMin.x + 1f, SectMin.y + 0.6f);
+        spawner.areaMax = new Vector2(SectMax.x - 1f, SectMax.y - 0.6f);
+        spawner.navBounds = new Bounds(new Vector3((SectMin.x + SectMax.x) * 0.5f, 8f, (SectMin.y + SectMax.y) * 0.5f),
+                                       new Vector3(SectMax.x - SectMin.x + 4f, 30f, SectMax.y - SectMin.y + 4f));
 
         // ── 검수용 HUD·자동 테스트 ──
         var tools = new GameObject("PlaytestTools");
@@ -477,6 +478,8 @@ public static class MovementTestBuilder
                 anim.runtimeAnimatorController = CharacterAnimationSetup.PlayerController;
                 anim.applyRootMotion = false;
                 foreach (var smr in go.GetComponentsInChildren<SkinnedMeshRenderer>()) smr.updateWhenOffscreen = true;
+                // 옷자락·머리띠 끈·옆머리 흔들림 (spr_* 뼈가 없으면 스스로 꺼진다)
+                go.AddComponent<ClothSpring>();
             }
             else if (b.size.y > 0.01f && Mathf.Abs(b.size.y - 1.9f) > 0.3f) go.transform.localScale *= 1.9f / b.size.y; // 정적 모델일 때 키 보정
         }
@@ -658,7 +661,7 @@ public static class MovementTestBuilder
         var texAsset = AssetDatabase.LoadAssetAtPath<Texture2D>(TexPath);
         var m = Lit("Ground", Color.white);
         m.mainTexture = texAsset;
-        m.mainTextureScale = new Vector2(70f / 4f, 70f / 4f);
+        m.mainTextureScale = new Vector2(130f / 4f, 110f / 4f);
         EditorUtility.SetDirty(m);
         return m;
     }

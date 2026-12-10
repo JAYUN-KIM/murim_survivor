@@ -518,15 +518,25 @@ namespace Murim.DebugTools
             pendingJump = true;
             frame.jumpHeld = true;
             var seen = new System.Collections.Generic.List<string>();
+            float liftOff = -1f;
+            bool shotLeap = false;
             for (float t = 0; t < 1.6f; t += Time.deltaTime)
             {
                 peak = Mathf.Max(peak, motor.transform.position.y);
+                if (liftOff < 0f && motor.State == PlayerMotor.MoveState.Airborne) liftOff = t;
+                if (!shotLeap && liftOff > 0f && t - liftOff > 0.22f) { shotLeap = true; StartCoroutine(Shot("20_qinggong_leap")); }
                 if (anim != null && (seen.Count == 0 || seen[seen.Count - 1] != anim.Current)) seen.Add(anim.Current);
                 yield return null;
             }
             frame.jumpHeld = false;
             string animFlow = string.Join("→", seen);
-            Check("제자리 점프 동작 흐름 (박차기→체공→착지→서기)", anim == null || (seen.Contains("Takeoff") && seen.Contains("Air") && seen.Contains("LandSoft") && anim.Current == "Locomotion"), animFlow);
+            // 경공 도약 동작(0.73초)이 제자리 점프 한 번(약 0.7초)을 통째로 덮으므로 체공 자세 없이 바로 착지할 수 있다
+            bool flowOk = seen.Contains("Leap") ? seen.IndexOf("Leap") < seen.IndexOf("LandSoft")
+                                                : seen.Contains("Takeoff") && seen.Contains("Air") && seen.Contains("LandSoft");
+            Check("제자리 점프 동작 흐름 (경공 도약→(체공)→착지→서기)", anim == null || (flowOk && anim.Current == "Locomotion"), animFlow);
+            float squat = motor.settings.jumpSquatTime;
+            Check("경공 도약: 웅크렸다가(준비 동작) 박차 오름", motor.SquatJumpCount == 1 && liftOff >= squat * 0.6f && liftOff <= squat + 0.08f && seen.Contains("Leap"),
+                  $"준비 {liftOff:0.000}초 (설정 {squat}) 횟수={motor.SquatJumpCount}");
             Check("점프 높이", Mathf.Abs(peak - baseY - motor.settings.jumpHeight) < 0.25f, $"{peak - baseY:0.00} m (설정 {motor.settings.jumpHeight})");
 
             // 6-1) 연속 도약: 달리다 점프 → 착지 순간 다시 점프하면 속도가 살아서 더 빨라진다
@@ -617,6 +627,39 @@ namespace Murim.DebugTools
             yield return new WaitForSeconds(0.5f);
             yield return Shot("01b_run_front");
             Move(0, 0);
+
+            // 6-4) 옷자락·머리띠 끈·옆머리 흔들림: 달리면 휘날리고, 서면 가라앉는다
+            var cloth = ClothSpring.Active;
+            if (cloth != null)
+            {
+                yield return Reset(90f);
+                Move(0, 1);
+                float band = 0f, skirtRun = 0f;
+                for (float t = 0; t < 1.2f; t += Time.deltaTime)
+                {
+                    if (t > 0.4f) { band = Mathf.Max(band, cloth.MaxBandSwing); skirtRun = Mathf.Max(skirtRun, cloth.MaxSkirtSwing); }
+                    yield return null;
+                }
+                Move(0, 0);
+                yield return new WaitForSeconds(2.0f);
+                // 칼 든 자세는 다리를 벌려 자락이 늘 조금 밀려 있다: '가라앉음'은 각도가 더 이상 출렁이지 않는 것으로 본다
+                float skirtRest = cloth.MaxSkirtSwing, wobble = 0f;
+                for (float t = 0; t < 0.5f; t += Time.deltaTime)
+                {
+                    wobble = Mathf.Max(wobble, Mathf.Abs(cloth.MaxSkirtSwing - skirtRest));
+                    yield return null;
+                }
+                bool finite = true;
+                foreach (var tr in cloth.GetComponentsInChildren<Transform>())
+                    if (tr.name.StartsWith("spr_") && !(float.IsFinite(tr.position.x) && float.IsFinite(tr.position.y) && float.IsFinite(tr.position.z))) finite = false;
+                Check("옷 흔들림: 달리면 머리띠 끈이 뒤로 휘날림", cloth.ChainCount == 12 && band > 20f, $"줄={cloth.ChainCount} 끈 최대 {band:0}°");
+                Check("옷 흔들림: 달릴 때 도포 자락이 다리에 밀려 움직임", skirtRun > 6f, $"자락 최대 {skirtRun:0}°");
+                Check("옷 흔들림: 멈추면 가라앉고 값이 깨지지 않음", finite && skirtRest < skirtRun && wobble < 4f, $"멈춘 뒤 자락 {skirtRest:0}° 출렁임 {wobble:0.0}° (달릴 때 {skirtRun:0}°)");
+                // 정면에서 본 옷차림
+                yield return Reset(270f);
+                yield return new WaitForSeconds(0.6f);
+                yield return Shot("21_outfit_front");
+            }
 
             // 7) 골목 카메라: 담과 수직으로 볼 때 카메라가 캐릭터에 붙지 않는지
             yield return AlleyCamera(0f, "뒤가 높은 담 (반투명)", 4.5f, "07_alley_camera_tall");

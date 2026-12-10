@@ -76,6 +76,32 @@ Play 중 `Assets/Settings/MovementSettings.asset`을 Inspector에서 바꾸면 �
 | 누각 5m (두꺼움) | 넘지 않고 지붕 위에 올라섬 → 뛰어내리며 대시 |
 | 망루 7m | 현재 설정으로는 한 번에 못 오름. 오르기 시간·속도 조정의 기준점 |
 
+### 주인공 옷차림·휘날림·경공 도약 (2026-12-10)
+
+- 옷차림은 기준 그림(흰 도포, 청회색 단, 넓은 허리띠, 검은 토시·장화, 머리띠 끈)을 따라 `Tools/Blender/player_outfit.py`가 만듭니다.
+- 도포 자락 8줄, 머리띠 끈 2줄, 옆머리 2줄에 흔들림 뼈(`spr_*`)가 있습니다.
+  - 게임의 `ClothSpring`이 중력·관성·공기 저항·다리 충돌로 움직입니다.
+  - 강성·감쇠·공기 저항·최대 각도는 Player/Model 오브젝트의 ClothSpring에서 조정합니다.
+- 땅에서 점프하면 0.1초(달릴 때 0.07초) 웅크렸다가 박차 오르는 경공 도약(`Qinggong_Leap`)이 나옵니다.
+  - 시간은 MovementSettings의 `jumpSquatTime`과 `jumpSquatTimeRunning`입니다.
+  - 착지 순간의 연속 도약은 바로 뜁니다.
+
+### 문파 전체 (2026-12-10, 약 5배)
+
+위 시험장은 **외원**(산문 앞마당)으로 그대로 두고, 둘레를 넓혀 120m × 100m의 한 문파로 만들었습니다. 바깥은 높은 담, 구역 사이는 넘을 수 있는 낮은 담이고 군데군데 길이 트여 있습니다.
+
+| 구역 | 위치 | 있는 것 |
+|---|---|---|
+| 외원 | 가운데 아래 | 원래 시험장 (골목·산문·마당·누각·망루) |
+| 숙소촌 | 서쪽 아래 | 제자 숙소 8채가 만드는 골목, 우물 |
+| 매화림 | 동쪽 아래 | 매화나무, 높이가 다른 매화장 말뚝 35개(밟고 뛰기), 대장간 |
+| 대연무장 | 가운데 위 | 내문, 비무대(1m), 목인장, 병기대, 석등 길, 종루·고루(축대 3.5m) |
+| 대전 | 맨 북쪽 가운데 | 1.5m 축대와 계단 위 겹지붕 대전 |
+| 연못 정원·장경각 | 서쪽 위 | 연못과 다리, 정자, 3층 장경각(층층이 오르기) |
+| 후산 | 동쪽 위 | 1.6m씩 높아지는 바위를 밟고 6.4m 꼭대기 정자로, 7층 탑(층마다 2.4m) |
+
+건물 모델은 `Tools/Blender/make_assets.py`, 배치와 충돌 상자는 `Assets/Editor/MovementTestBuilder.Sect.cs`에 있습니다. 적 등장 범위와 내비메시도 문파 전체로 넓혔습니다.
+
 착지할 때 **노란 링**이 보이면 “벽을 탄 뒤의 착지”로 판정된 것입니다(2주차에 ‘첫 검기가 넓게 퍼짐’이 붙을 자리). 링 반경이 그 검기 범위 미리보기이고, 벽 → 대시 → 착지까지 이으면 주황 링과 “연계 성공” 문구가 뜹니다.
 
 ## 4주차 기세 (속도 쌓기 · 스타일 등급)
@@ -294,6 +320,7 @@ cd C:\Users\rlawk\Games\MurimSurvivor\Build\Demo; .\MurimSurvivor.exe -autotest 
 | `Assets/Prefabs/Enemy.prefab` | 마교도 프리팹 (씬 빌더가 다시 만듦) |
 | `Assets/Scripts/DebugTools/` | HUD·F1 패널·자동 점검 |
 | `Assets/Editor/MovementTestBuilder.cs` | 테스트 맵·씬·마교도 프리팹·Enemy 레이어·빌드 생성 |
+| `Assets/Editor/MovementTestBuilder.Sect.cs` | 문파 전체 배치 (숙소촌·매화림·대연무장·대전·장경각·후산) |
 | `Assets/Editor/CharacterAnimationSetup.cs` | 캐릭터 FBX 가져오기 설정, 애니메이터 컨트롤러·상체 마스크 생성 |
 | `Tools/Blender/make_assets.py`, `make_characters.py` | 배경 모델 생성 / 뼈대·동작이 든 캐릭터 생성 |
 
