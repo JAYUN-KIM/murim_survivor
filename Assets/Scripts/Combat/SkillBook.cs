@@ -64,10 +64,10 @@ namespace Murim.Combat
         {
             new SectDef { id = SwordPath.Hwasan, name = "화산파", art = "매화검법", color = new Color(1f, 0.55f, 0.7f),
                 summary = "매화가 흩날리듯 빠르게. 누구보다 먼저 벤다",
-                traits = "휘두르는 속도 +35% · 5타 연환 · 마무리 2연속 회전베기" },
+                traits = "휘두르는 속도 +15% · 5타 연환 · 마무리 2연속 회전베기" },
             new SectDef { id = SwordPath.Jongnam, name = "종남파", art = "천하삼십육검", color = new Color(1f, 0.62f, 0.3f),
                 summary = "양손으로 검을 쥐고 무겁고 진중하게. 한 방 한 방이 강하다",
-                traits = "피해 +60% · 범위 +25% · 크게 밀쳐냄 · 속도 -20% · 마무리 충격파" },
+                traits = "피해 +60% · 범위 +25% · 크게 밀쳐냄 · 속도 -15% · 마무리 충격파" },
             new SectDef { id = SwordPath.Mudang, name = "무당파", art = "태극검", color = new Color(0.55f, 0.85f, 1f),
                 summary = "물 흐르듯 부드럽게. 멈추지 않고 이어 갈수록 빨라진다",
                 traits = "넓은 원을 그리는 4타가 끊김 없이 순환 · 이어 벨 때마다 흐름 +1 (속도·피해 +6%씩, 최대 5)" },

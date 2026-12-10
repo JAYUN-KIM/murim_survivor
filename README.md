@@ -246,6 +246,21 @@ Play 중 `Assets/Settings/MovementSettings.asset`을 Inspector에서 바꾸면 �
 
 동작 속도와 전환 시간은 `CharacterAnimationSetup.cs`의 숫자로 조정합니다. 상태 전환 코드는 `PlayerAnimator.cs`(협객)와 `Enemy.cs`(마교도)에 있습니다.
 
+## Unity 에디터 연결 (Unity CLI · MCP)
+
+Claude가 열려 있는 Unity 에디터를 직접 다룰 수 있게 Unity 공식 **Unity CLI**를 연결했습니다 (2026-12-10).
+- 설치: `winget install Unity.CLI`, 프로젝트에 `com.unity.pipeline` 패키지(`unity pipeline install`), Claude Code에 MCP 서버 `unity-editor-mcp` 등록(`unity mcp configure claude-code`).
+- 에디터가 켜져 있어야 연결됩니다. 상태 확인은 `unity status`(ready면 연결됨), `claude mcp get unity-editor-mcp`(Connected).
+- 할 수 있는 일:
+  - 콘솔 오류 읽기 (`unity command console get`)
+  - 스크립트 다시 컴파일 (`unity recompile`)
+  - 씬 열기, 플레이 모드 시작·정지
+  - 게임 화면 캡처 (`unity command capture game_view`)
+  - 오브젝트·컴포넌트·애니메이터 편집
+  - 빌드 (`unity command build run`)
+- 에디터가 이 프로젝트를 열고 있으면 `-batchmode` 배치 빌드는 돌지 않습니다. 에디터를 쓰는 동안에는 CLI로 다루고, 배치 빌드는 에디터를 닫은 뒤에 합니다.
+- 캡처 같은 임시 파일은 `Screenshots/`에 남기고, 저장소에는 올리지 않습니다.
+
 ## 자동 점검
 
 이동 동작이 깨지지 않았는지 빌드로 확인합니다. 창이 잠깐 떴다가 닫히고, 결과는 `Build/Demo/AutoTest/`에 저장됩니다(보고서와 스크린샷).
