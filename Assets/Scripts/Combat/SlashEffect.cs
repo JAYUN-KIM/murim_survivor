@@ -15,12 +15,27 @@ namespace Murim.Combat
         Vector3 drift;
         float t, duration;
 
-        public static void Spawn(Vector3 center, Vector3 dir, float radius, float arcDeg, Color color, Material mat, float duration = 0.2f)
+        /// <summary>칼끝이 sweep 방향으로 지나갈 때, 앞(fwd)을 축으로 칼날 면이 수평에서 기운 각 (-80~80도)</summary>
+        public static float RollFor(Vector3 fwd, Vector3 sweep)
+        {
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude < 1e-4f || sweep.sqrMagnitude < 1e-4f) return 0f;
+            fwd.Normalize();
+            Vector3 right = Vector3.Cross(Vector3.up, fwd);
+            Vector3 s = sweep - fwd * Vector3.Dot(sweep, fwd);
+            if (s.sqrMagnitude < 1e-4f) return 0f;
+            float a = Mathf.Atan2(Vector3.Dot(s, Vector3.up), Vector3.Dot(s, right)) * Mathf.Rad2Deg;
+            if (a > 90f) a -= 180f; else if (a < -90f) a += 180f;   // 초승달은 좌우 대칭이라 반 바퀴 돌려도 같다
+            return Mathf.Clamp(a, -80f, 80f);
+        }
+
+        /// <param name="roll">앞 방향을 축으로 초승달을 기울이는 각 (도). 칼날이 비스듬히 지나가면 그 면에 맞춘다</param>
+        public static void Spawn(Vector3 center, Vector3 dir, float radius, float arcDeg, Color color, Material mat, float duration = 0.2f, float roll = 0f)
         {
             var go = new GameObject("Slash");
             dir.y = 0f;
             if (dir.sqrMagnitude < 0.001f) dir = Vector3.forward;
-            go.transform.SetPositionAndRotation(center, Quaternion.LookRotation(dir.normalized));
+            go.transform.SetPositionAndRotation(center, Quaternion.LookRotation(dir.normalized) * Quaternion.Euler(0f, 0f, roll));
             var s = go.AddComponent<SlashEffect>();
             s.mf = go.AddComponent<MeshFilter>();
             var mr = go.AddComponent<MeshRenderer>();

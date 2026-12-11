@@ -39,6 +39,8 @@ namespace Murim.Combat
         public int PlungeCount { get; private set; }
         public int LastPlungeHits { get; private set; }
         public int LastPulled { get; private set; }
+        /// <summary>마지막으로 내디딘 베는 걸음 거리 (m, 자동 점검용)</summary>
+        public float LastStepIn { get; private set; }
         /// <summary>지금 휘두르는 타 (1부터). 쉬는 중이면 0</summary>
         public int CurrentStep => swinging ? curIndex + 1 : 0;
         public int ComboLength => swings.Length;
@@ -105,6 +107,7 @@ namespace Murim.Combat
         int curIndex, nextIndex, hitsDone;
         float swingElapsed, swingDuration, comboTimer, lungeTimer;
         Vector3 swingDir, lastPos;
+        float aimTargetDist = float.PositiveInfinity;   // 조준한 적까지 거리 (없으면 무한)
         Swing cur;
         bool cursorWasLocked;
         Camera cam;
@@ -119,6 +122,7 @@ namespace Murim.Combat
         static readonly Color PetalColor = new Color(1f, 0.6f, 0.75f, 0.9f);
         static readonly Color QiColor = new Color(0.55f, 1f, 0.75f, 0.9f);
         static readonly Color BurstColor = new Color(1f, 0.8f, 0.35f, 0.95f);
+        static readonly Color CutColor = new Color(1f, 0.97f, 0.92f, 1f);
 
         Color PathColor
         {
@@ -288,6 +292,7 @@ namespace Murim.Combat
 
             swingDir = AimDirection(SlashRange * cur.range);
             motor.FaceAim(swingDir, swingDuration + 0.08f);
+            StepIn();
             Swung?.Invoke(cur.anim, swingDuration, cur.hitAt);
             HitFeel.Swish(SwingWeight);
             if (trail != null) trail.color = PathColor;
@@ -312,6 +317,33 @@ namespace Murim.Combat
             // 태극혜검: 검이 그리는 원으로 주변 적을 끌어들인다
             int vortex = Level(SkillId.MudangVortex);
             if (vortex > 0) LastPulled = Pull(4f + vortex, Damage * 0.15f * vortex, 2.5f + 0.5f * vortex);
+        }
+
+        /// <summary>
+        /// 베는 걸음: 서서 휘두르면 몸을 실어 한 걸음 내디딘다 (칼이 닿는 순간 멈춘다).
+        /// 마무리는 크게, 종남은 묵직하게 더 멀리. 적이 코앞이면 부딪히지 않게 덜 디딘다. 걷는 중엔 반만, 뛰는 중엔 안 디딘다.
+        /// </summary>
+        void StepIn()
+        {
+            LastStepIn = 0f;
+            if (motor.State != PlayerMotor.MoveState.Grounded) return;
+            float moving = Mathf.InverseLerp(motor.settings.walkSpeed + 0.6f, 0.3f, motor.HorizontalSpeed); // 서 있으면 1, 걷기 이상이면 0쪽
+            if (moving <= 0f) return;
+            float d = cur.spin ? 0.5f : isLast ? 0.85f : 0.42f + 0.06f * curIndex;
+            d *= Path == SwordPath.Jongnam ? 1.25f : Path == SwordPath.Hwasan ? 1.1f : Path == SwordPath.Mudang ? 0.9f : 1f;
+            d *= Mathf.Lerp(0.5f, 1f, moving);
+            if (!float.IsPositiveInfinity(aimTargetDist)) d = Mathf.Min(d, Mathf.Max(0f, aimTargetDist - 1.3f));
+            if (d < 0.05f) return;
+            motor.StepIn(swingDir, d, Mathf.Max(0.1f, swingDuration * cur.hitAt * 0.95f));
+            LastStepIn = d;
+        }
+
+        /// <summary>지금 칼끝이 지나가는 방향 (궤적에서 잰 속도, 없으면 몸 옆으로)</summary>
+        Vector3 BladeSweep()
+        {
+            if (cur.spin) return Vector3.Cross(Vector3.up, swingDir) * 10f;
+            if (trail != null && trail.TipVelocity.sqrMagnitude > 1f) return trail.TipVelocity;
+            return Vector3.Cross(Vector3.up, swingDir) * 10f;
         }
 
         /// <summary>카메라 정면 부채꼴 안의 가까운 적 → 없으면 사거리 안 가장 가까운 적 → 없으면 카메라 정면</summary>
@@ -342,7 +374,10 @@ namespace Murim.Combat
                 if (dist < nearDist) { nearDist = dist; near = e; }
             }
             Enemy t = cone != null ? cone : near;
+            aimTargetDist = float.PositiveInfinity;
             if (t == null) return fwd;
+            Vector3 flat = t.Position - pos; flat.y = 0f;
+            aimTargetDist = flat.magnitude;
             Vector3 to = t.Position - pos;
             to.y = 0f;
             return to.sqrMagnitude > 0.01f ? to.normalized : fwd;
@@ -356,25 +391,37 @@ namespace Murim.Combat
             float kb = settings.slashKnockback * cur.knockback * KnockMul;
             int hits = HitArc(transform.position, swingDir, range, arc, dmg, kb, hitList);
             LastSwingHits = hits;
+            Vector3 sweep = BladeSweep();
+            float roll = cur.spin ? 0f : SlashEffect.RollFor(swingDir, sweep);
+            // 맞든 안 맞든 칼이 지나가는 쪽으로 카메라가 살짝 끌려간다 (마무리·무거운 칼일수록 크게)
+            if (k == 0) HitFeel.SwingCamera(sweep, SwingWeight);
             if (hits > 0)
             {
                 float w = SwingWeight * (k > 0 ? 0.8f : 1f);
                 HitFeel.Impact(swingDir, w, hits);
                 bool anyKill = false;
+                int cuts = 0;
                 foreach (var e in hitList)
                 {
                     // 적 가슴 높이, 칼이 들어오는 쪽에서 불똥
                     Vector3 toMe = transform.position - e.Position; toMe.y = 0f;
                     Vector3 at = e.Position + Vector3.up * 1.05f + (toMe.sqrMagnitude > 0.01f ? toMe.normalized * 0.35f : Vector3.zero);
-                    Vector3 sweep = cur.spin ? Vector3.Cross(Vector3.up, -toMe).normalized : swingDir;
-                    HitFeel.Spark(at, sweep, PathColor, w, !e.Alive);
+                    Vector3 sparkDir = cur.spin ? Vector3.Cross(Vector3.up, -toMe).normalized : swingDir;
+                    HitFeel.Spark(at, sparkDir, PathColor, w, !e.Alive);
+                    // 벤 자리: 칼날 면을 따라 적 몸을 가로지르는 짧고 하얀 칼자국
+                    if (cuts++ < 4)
+                    {
+                        Vector3 toE = -toMe.normalized;
+                        float cutRoll = cur.spin ? SlashEffect.RollFor(toE, sparkDir) : roll;
+                        SlashEffect.Spawn(e.Position + Vector3.up * 1.0f - toE * 0.55f, toE, 0.75f, 80f, CutColor, Glow, 0.09f, cutRoll);
+                    }
                     anyKill |= !e.Alive;
                 }
                 if (anyKill) HitFeel.Kill();
                 // 마무리 첫 타: 카메라가 앞으로 훅 들어갔다 빠진다 (느린 화면은 쓰지 않는다 — 사용자 요청)
                 if (isLast && k == 0) HitFeel.CameraPunch(Path == SwordPath.Jongnam ? 0.55f : 0.35f);
             }
-            SlashEffect.Spawn(Chest + Vector3.up * (k * 0.15f), swingDir, range, arc, PathColor, Glow, cur.spin ? 0.24f : 0.16f);
+            SlashEffect.Spawn(Chest + Vector3.up * (k * 0.15f), swingDir, range, arc, PathColor, Glow, cur.spin ? 0.24f : 0.16f, Mathf.Clamp(roll, -55f, 55f)); // 큰 초승달은 너무 세우면 땅에 묻힌다
 
             // 매화낙영: 맞은 적을 확률로 한 번 더
             int petal = Level(SkillId.HwasanPetal);

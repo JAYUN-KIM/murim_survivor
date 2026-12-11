@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 namespace Murim.Combat
@@ -46,6 +46,8 @@ namespace Murim.Combat
         public bool Ready => bladeTip != null;
         /// <summary>지금까지 튄 불티 수 (자동 점검용)</summary>
         public int EmberCount { get; private set; }
+        /// <summary>칼끝이 움직이는 속도 (m/s, 월드). 베는 방향으로 카메라를 틀고 검기 초승달을 칼날 면에 맞출 때 쓴다</summary>
+        public Vector3 TipVelocity { get; private set; }
 
         void Start()
         {
@@ -154,6 +156,7 @@ namespace Murim.Combat
             Vector3 a = bladeBase.position, b = bladeTip.position;
             float tipSpeed = hasLast && dt > 1e-5f ? (b - lastTip).magnitude / dt : 0f;
             Vector3 prevTip = lastTip;
+            if (hasLast && dt > 1e-5f) TipVelocity = (b - lastTip) / dt;
             lastTip = b;
             bool had = hasLast;
             hasLast = true;

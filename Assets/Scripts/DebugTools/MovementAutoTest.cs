@@ -326,7 +326,8 @@ namespace Murim.DebugTools
             SpawnAhead(1.9f, 0.6f);
             int stop0 = HitFeel.StopCount, spark0 = HitFeel.SparkCount;
             bool trailSeen = false, shotTrail = false, shotSpark = false, mixamo = false;
-            float maxSquash = 0f, maxFull = 0f;
+            float maxSquash = 0f, maxFull = 0f, maxRecoil = 0f, warpRatio = 0f;
+            int cam0 = HitFeel.SwingCamCount;
             attackHeld = true;
             t = 0f;
             while (t < 1.4f)
@@ -336,7 +337,8 @@ namespace Murim.DebugTools
                     mixamo |= anim.LastAttack != null && anim.LastAttack.StartsWith("Atk_H");
                     if (anim.animator.layerCount > 2) maxFull = Mathf.Max(maxFull, anim.animator.GetLayerWeight(2));
                 }
-                foreach (var e in Enemy.All) maxSquash = Mathf.Max(maxSquash, e.Squash);
+                foreach (var e in Enemy.All) { maxSquash = Mathf.Max(maxSquash, e.Squash); maxRecoil = Mathf.Max(maxRecoil, e.RecoilAngle); }
+                if (anim != null && anim.SwingStartSpeed > 0f) warpRatio = Mathf.Max(warpRatio, anim.SwingPeakSpeed / anim.SwingStartSpeed);
                 if (!shotSpark && HitFeel.SparkCount > spark0) { shotSpark = true; StartCoroutine(Shot("19_hit_spark")); }
                 if (combat.Trail != null && combat.Trail.Drawing)
                 {
@@ -350,10 +352,26 @@ namespace Murim.DebugTools
             Check("화산 = 한손검 검법 동작", mixamo || anim == null, anim != null ? anim.LastAttack : "애니메이터 없음");
             Check("맞는 순간 멈춤·불똥", HitFeel.StopCount > stop0 && HitFeel.SparkCount > spark0, $"멈춤 {HitFeel.StopCount - stop0}번, 불똥 {HitFeel.SparkCount - spark0}번");
             Check("맞은 적이 찌그러진다", maxSquash > 0.3f, $"최대 {maxSquash:0.00}");
+            Check("맞은 적이 칼 반대쪽으로 젖혀진다", maxRecoil > 8f, $"최대 {maxRecoil:0.0}도");
+            Check("검 동작 완급: 준비는 느리게, 베는 순간 빠르게", anim == null || warpRatio > 2.5f, $"가장 빠를 때 / 준비 때 = {warpRatio:0.00}배");
+            Check("휘두를 때 카메라가 칼 따라 움직임", HitFeel.SwingCamCount > cam0, $"{HitFeel.SwingCamCount - cam0}번");
             Check("검 궤적이 그려진다", combat.Trail == null || !combat.Trail.Ready || trailSeen, combat.Trail != null && combat.Trail.Ready ? "칼날 표시 있음" : "칼날 표시 없음");
             Check("서서 베면 온몸 동작", anim == null || maxFull > 0.5f, $"온몸 비중 최대 {maxFull:0.00}");
             yield return new WaitForSeconds(0.4f);
             Check("멈춤 뒤 시간 정상", Mathf.Approximately(Time.timeScale, 1f), $"timeScale={Time.timeScale:0.00}");
+
+            // C8b-2) 서서 허공을 베면 몸을 실어 한 걸음 내디딘다
+            yield return Reset(90f);
+            yield return new WaitForSeconds(0.3f);
+            Vector3 stepFrom = motor.transform.position;
+            attackHeld = true;
+            yield return null;
+            attackHeld = false;
+            yield return new WaitForSeconds(0.5f);
+            Vector3 stepMove = motor.transform.position - stepFrom; stepMove.y = 0f;
+            Check("서서 베면 한 걸음 내디딤", combat.LastStepIn > 0.2f && stepMove.magnitude > 0.2f && stepMove.magnitude < 1.2f,
+                  $"내디딘 걸음 {combat.LastStepIn:0.00}m, 실제로 움직인 거리 {stepMove.magnitude:0.00}m");
+            yield return new WaitForSeconds(0.5f);
 
             // C8c) 검법 이어짐: 누른 채 두 바퀴. 앞 타의 끝 자세 = 다음 타의 시작 자세라 짧게 섞고,
             //      마무리 직후 1타는 마무리 끝 자세에서 시작하는 1타(*1L)로 이어진다

@@ -42,6 +42,12 @@ namespace Murim.Combat
         float squash;         // 맞을 때 몸이 찌그러졌다 돌아오는 정도 (1→0)
         /// <summary>맞아서 찌그러진 정도 (자동 점검용)</summary>
         public float Squash => squash;
+        // 맞는 순간 상체가 칼이 들어온 반대쪽으로 툭 젖혀졌다 돌아온다
+        float recoil;
+        Vector3 recoilAxis;
+        Quaternion baseRot = Quaternion.identity;
+        /// <summary>맞아서 젖혀진 각 (도, 자동 점검용)</summary>
+        public float RecoilAngle { get; private set; }
 
         const float SpawnRiseTime = 0.35f;
         const float DeathTime = 1.1f;
@@ -57,6 +63,7 @@ namespace Murim.Combat
             flashBlock = new MaterialPropertyBlock();
             flashBlock.SetColor("_Color", new Color(1f, 0.95f, 0.85f));
             baseScale = model != null ? model.localScale : Vector3.one;
+            if (model != null) baseRot = model.localRotation;
         }
 
         public void Activate(Vector3 pos, Transform chaseTarget, float hp, float speed, EnemyKind kind)
@@ -78,8 +85,9 @@ namespace Murim.Combat
             spawnTimer = SpawnRiseTime;
             deathFling = Vector3.zero;
             squash = 0f;
+            recoil = 0f;
             SetFlash(false);
-            if (model != null) model.localScale = baseScale;
+            if (model != null) { model.localScale = baseScale; model.localRotation = baseRot; }
             attackTimer = UnityEngine.Random.Range(0.3f, 1f);
             if (animator != null)
             {
@@ -163,7 +171,12 @@ namespace Murim.Combat
             if (!Alive) return false;
             Hp -= damage;
             knockDir.y = 0f;
-            if (knockDir.sqrMagnitude > 0.001f) knockVelocity = knockDir.normalized * knockback * (IsElite ? 0.25f : 1f);
+            if (knockDir.sqrMagnitude > 0.001f)
+            {
+                knockVelocity = knockDir.normalized * knockback * (IsElite ? 0.25f : 1f);
+                recoilAxis = Vector3.Cross(Vector3.up, knockDir.normalized);
+                recoil = Mathf.Clamp(0.55f + 0.1f * knockback, 0.6f, 1f) * (IsElite ? 0.5f : 1f);
+            }
             SetFlash(true);
             flashTimer = 0.1f;
             squash = 1f;
@@ -192,6 +205,13 @@ namespace Murim.Combat
         void UpdateSquash(float dt)
         {
             if (model == null) return;
+            if (recoil > 0f || RecoilAngle != 0f)
+            {
+                recoil = Mathf.Max(0f, recoil - dt / 0.24f);
+                RecoilAngle = 20f * recoil * recoil;   // 맞는 순간 확 젖혀졌다가 부드럽게 선다
+                Quaternion parent = model.parent != null ? model.parent.rotation : Quaternion.identity;
+                model.localRotation = Quaternion.Inverse(parent) * Quaternion.AngleAxis(RecoilAngle, recoilAxis) * parent * baseRot;
+            }
             if (squash <= 0f) { if (spawnTimer <= 0f) model.localScale = baseScale; return; }
             squash = Mathf.Max(0f, squash - dt / 0.16f);
             float s = squash * squash;

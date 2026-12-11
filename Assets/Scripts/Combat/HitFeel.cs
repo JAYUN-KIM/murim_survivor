@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace Murim.Combat
 {
@@ -17,6 +17,10 @@ namespace Murim.Combat
         static float stopRemain, stopGap;
         static float slowRemain, slowScale = 1f;   // 마무리 베기 순간의 느린 화면
         static float punch;                         // 카메라가 앞으로 훅 들어갔다 빠지는 양
+        static float swingRoll;                     // 칼이 지나가는 쪽으로 카메라가 살짝 기우는 각 (도)
+        static Vector3 swingKick;                   // 칼이 지나가는 쪽으로 카메라가 살짝 끌려가는 양
+        /// <summary>휘두를 때마다 카메라를 움직인 횟수 (자동 점검용)</summary>
+        public static int SwingCamCount { get; private set; }
         public static int SlowCount { get; private set; }
         static bool stopping;
         const float StopScale = 0.03f;
@@ -73,6 +77,8 @@ namespace Murim.Combat
                 stopping = false;
                 slowRemain = 0f;
                 punch = 0f;
+                swingRoll = 0f;
+                swingKick = Vector3.zero;
                 trauma = 0f;
                 kick = Vector3.zero;
             }
@@ -133,6 +139,26 @@ namespace Murim.Combat
             if (!stopping) Time.timeScale = scale;
         }
 
+        /// <summary>
+        /// 칼을 휘두르는 순간 (맞지 않아도): 칼끝이 지나가는 쪽으로 카메라가 살짝 끌려가며 기울고, 앞으로 조금 들어간다.
+        /// sweep = 칼끝 속도(월드), weight = 이번 타의 무게 (0.4 가벼운 1타 ~ 1.5 종남 마무리)
+        /// </summary>
+        public static void SwingCamera(Vector3 sweep, float weight)
+        {
+            if (!Enabled) return;
+            _ = I;
+            var cam = Camera.main;
+            if (cam == null || sweep.sqrMagnitude < 1e-4f) return;
+            float w = Mathf.Clamp(weight, 0.3f, 1.6f);
+            Vector3 d = sweep.normalized;
+            // 화면 위에서 칼이 지나가는 방향 (가로·세로)
+            float sx = Vector3.Dot(d, cam.transform.right), sy = Vector3.Dot(d, cam.transform.up);
+            swingKick += (cam.transform.right * sx + cam.transform.up * sy * 0.6f) * 0.045f * w;
+            swingRoll = Mathf.Clamp(swingRoll - sx * 1.6f * w, -3f, 3f);   // 오른쪽으로 베면 화면이 시계 방향으로 살짝
+            punch = Mathf.Max(punch, 0.05f + 0.07f * w);
+            SwingCamCount++;
+        }
+
         /// <summary>카메라만 앞으로 훅 (느린 화면 없이)</summary>
         public static void CameraPunch(float amount)
         {
@@ -177,6 +203,8 @@ namespace Murim.Combat
             }
             else if (kick.sqrMagnitude > 1e-6f) cam.position += kick;
             if (punch > 0.001f) cam.position += cam.forward * punch;
+            if (swingKick.sqrMagnitude > 1e-7f) cam.position += swingKick;
+            if (Mathf.Abs(swingRoll) > 0.01f) cam.rotation *= Quaternion.Euler(0f, 0f, swingRoll);
         }
 
         // ------------------------------------------------------------------ 매 프레임
@@ -208,6 +236,10 @@ namespace Murim.Combat
             punch = Mathf.MoveTowards(punch, 0f, udt * 2.2f);
             trauma = Mathf.Max(0f, trauma - udt * 2.6f);
             kick = Vector3.Lerp(kick, Vector3.zero, 1f - Mathf.Exp(-18f * udt));
+            // 휘두름 카메라는 멈춤(히트스톱) 동안엔 그대로 있다가 풀리면 부드럽게 돌아온다
+            float sdt = stopping ? 0f : udt;
+            swingKick = Vector3.Lerp(swingKick, Vector3.zero, 1f - Mathf.Exp(-11f * sdt));
+            swingRoll = Mathf.Lerp(swingRoll, 0f, 1f - Mathf.Exp(-9f * sdt));
         }
 
         // ------------------------------------------------------------------ 불똥

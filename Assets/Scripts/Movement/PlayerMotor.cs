@@ -124,6 +124,9 @@ namespace Murim.Movement
         float lastLandTime = -999f, landSpeed;
         Vector3 aimDir;
         float aimTimer;
+        // 검을 휘두를 때 내딛는 한 걸음 (StepIn)
+        Vector3 stepDir;
+        float stepDist, stepTime, stepTimer;
         float lastWallTime = -999f;
         bool dashedSinceWall;
 
@@ -264,7 +267,7 @@ namespace Murim.Movement
             else groundWallTimer = 0f;
 
             Face(hv, dt);
-            cc.Move(velocity * dt);
+            cc.Move((velocity + StepVelocity(dt)) * dt);
 
             if (!cc.isGrounded)
             {
@@ -693,7 +696,7 @@ namespace Murim.Movement
             // 검을 휘두르는 동안은 이동 방향 대신 공격 방향을 본다
             if (aimTimer > 0f)
             {
-                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(aimDir), 1800f * dt);
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(aimDir), 1500f * dt);
                 return;
             }
             if (hv.sqrMagnitude < 0.25f) return;
@@ -703,7 +706,7 @@ namespace Murim.Movement
         void SetState(MoveState next)
         {
             if (next == State) return;
-            if (State == MoveState.Grounded) squatTimer = 0f; // 대시·벽타기로 땅을 떠나면 도약 준비는 취소
+            if (State == MoveState.Grounded) { squatTimer = 0f; stepTimer = 0f; } // 대시·벽타기로 땅을 떠나면 도약 준비·베는 걸음은 취소
             if (next != MoveState.Airborne) { qinggong = false; gliding = false; }  // 착지·대시·벽타기·턱 오르기로 경공 도약·천천히 내려오기는 끝
             if (next != MoveState.Airborne) chainCarry = false; // 연속 도약으로 얻은 속도 유지도 공중에서만
             MoveState prev = State;
@@ -733,8 +736,26 @@ namespace Murim.Movement
             if (dir.sqrMagnitude < 1e-4f) return;
             aimDir = dir.normalized;
             aimTimer = seconds;
-            if (State == MoveState.Grounded || State == MoveState.Airborne)
-                transform.rotation = Quaternion.LookRotation(aimDir);
+            // 바로 돌려 세우지 않고 Face()가 아주 빠르게 돌린다 (준비 동작 동안 몸을 틀며 돌아선다)
+        }
+
+        /// <summary>베는 걸음: time초 동안 dir 쪽으로 distance만큼 내딛는다. 처음이 빠르고 끝에서 멈춘다 (땅에서만)</summary>
+        public void StepIn(Vector3 dir, float distance, float time)
+        {
+            dir.y = 0f;
+            if (State != MoveState.Grounded || dir.sqrMagnitude < 1e-4f || distance <= 0.01f || time <= 0.01f) return;
+            stepDir = dir.normalized;
+            stepDist = distance;
+            stepTime = stepTimer = time;
+        }
+
+        /// <summary>지금 프레임의 내딛는 속도 (거리 = 처음엔 빠르게, 끝에서 0으로 줄어드는 속도의 합)</summary>
+        Vector3 StepVelocity(float dt)
+        {
+            if (stepTimer <= 0f) return Vector3.zero;
+            float u = 1f - stepTimer / stepTime;
+            stepTimer -= dt;
+            return stepDir * (2f * stepDist / stepTime * (1f - u));
         }
 
         /// <summary>쾌검 돌진: 수평 속도를 dir 쪽으로 최소 speed까지 올린다. 과속은 평소처럼 천천히 줄어든다</summary>
