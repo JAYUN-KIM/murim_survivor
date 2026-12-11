@@ -39,10 +39,12 @@ namespace Murim
             [Tooltip("애니메이션 자세에서 벌어질 수 있는 최대 각도 (뼈마다 쌓이지 않는 절대 한계). 넘으면 옷이 우산처럼 뒤집힌다")] public float maxAngleAbs = 180f;
         }
 
-        public Group skirt = new Group { stiffness = 0.1f, damping = 0.16f, airDrag = 0.035f, gravity = 9.8f, maxAngle = 60f, radius = 0.03f, wind = 1.25f, maxDrag = 6f, maxAngleAbs = 80f };
-        public Group band = new Group { stiffness = 0.012f, damping = 0.05f, airDrag = 0.07f, gravity = 7f, maxAngle = 165f, radius = 0.02f, wind = 1f, maxDrag = 40f, maxAngleAbs = 180f };
-        public Group hair = new Group { stiffness = 0.16f, damping = 0.18f, airDrag = 0.04f, gravity = 5f, maxAngle = 55f, radius = 0.015f, wind = 1.6f, maxDrag = 6f, maxAngleAbs = 70f };
-        public Group sleeve = new Group { stiffness = 0.03f, damping = 0.12f, airDrag = 0.05f, gravity = 9.8f, maxAngle = 120f, radius = 0.025f, wind = 2.4f, maxDrag = 8f, maxAngleAbs = 150f };
+        // 감쇠(몸에 대한 출렁임이 가라앉는 빠르기)를 크게 잡아 걸음마다 다리에 차여 깃발처럼 잘게 퍼덕이지 않게 한다.
+        // 큰 움직임은 '가려는 자세'(달리는 바람·느린 큰 물결·내려올 때 퍼짐·천천히 내려앉기)가 만든다
+        public Group skirt = new Group { stiffness = 0.1f, damping = 0.6f, airDrag = 0.035f, gravity = 9.8f, maxAngle = 60f, radius = 0.03f, wind = 1.25f, maxDrag = 6f, maxAngleAbs = 80f };
+        public Group band = new Group { stiffness = 0.012f, damping = 0.3f, airDrag = 0.05f, gravity = 7f, maxAngle = 165f, radius = 0.02f, wind = 3f, maxDrag = 40f, maxAngleAbs = 180f };   // 끈은 가벼워 바람을 많이 받는다
+        public Group hair = new Group { stiffness = 0.16f, damping = 0.3f, airDrag = 0.04f, gravity = 5f, maxAngle = 55f, radius = 0.015f, wind = 1.6f, maxDrag = 6f, maxAngleAbs = 70f };
+        public Group sleeve = new Group { stiffness = 0.03f, damping = 0.22f, airDrag = 0.05f, gravity = 9.8f, maxAngle = 120f, radius = 0.025f, wind = 2.4f, maxDrag = 8f, maxAngleAbs = 150f };
         [Tooltip("늘 부는 약한 바람 (m/s²)")] public float breeze = 0.6f;
         [Tooltip("가끔 세지는 돌풍의 최대 세기 (m/s²)")] public float gust = 1.8f;
         [Tooltip("0 이상이면 돌풍 세기(0~1)를 이 값으로 고정 (점검용)")] public float gustOverride = -1f;
@@ -54,7 +56,14 @@ namespace Murim
         [Tooltip("달리는 속도 1m/s마다 도포 자락이 뒤로 받는 바람 (m/s²)")] public float skirtRunLean = 0.7f;
         [Tooltip("달리는 바람의 최대 (m/s²): 중력 9.8과 견줘 뒤로 기우는 각도가 정해진다 (6 → 밑단 약 30°)")] public float skirtRunLeanMax = 6f;
         [Tooltip("도포 자락이 가려는 자세가 다리 겉면에서 더 떨어지는 여유 (m)")] public float skirtLegClear = 0.02f;
-        [Tooltip("윗마디가 밀린 만큼 아랫마디가 가려는 방향도 따라 도는 비율")] [Range(0f, 1f)] public float skirtChainFollow = 0.5f;
+        [Tooltip("윗마디가 밀린 만큼 아랫마디가 가려는 방향도 따라 도는 비율")] [Range(0f, 1f)] public float skirtChainFollow = 0.3f;
+        [Tooltip("도포 자락이 다리·바람에 들릴 때 따라가는 시간 (초): 짧으면 다리를 바로 덮는다")] public float skirtLiftTime = 0.05f;
+        [Tooltip("도포 자락이 다시 내려앉는 시간 (초): 길수록 무거운 천처럼 천천히 가라앉아 걸음마다 퍼덕이지 않는다")] public float skirtSettleTime = 0.32f;
+        [Tooltip("달리는 바람이 바뀌는 시간 (초)")] public float runWindTime = 0.25f;
+        [Tooltip("달릴 때 밑단을 타고 흐르는 큰 물결의 세기 (달리는 바람에 대한 비율)")] public float billowAmount = 0.35f;
+        [Tooltip("큰 물결이 한 번 지나가는 빠르기 (번/초). 느릴수록 묵직하게 펄럭인다")] public float billowFreq = 0.8f;
+        [Tooltip("내려올 때 아래에서 받는 바람으로 밑단이 퍼지는 세기 (떨어지는 속도 1m/s마다, m/s²)")] public float fallFlare = 0.55f;
+        [Tooltip("내려올 때 밑단이 퍼지는 바람의 최대 (m/s²)")] public float fallFlareMax = 3.2f;
 
         public static ClothSpring Active { get; private set; }
         public int ChainCount => chains.Count;
@@ -73,6 +82,11 @@ namespace Murim
         public Vector3 WindNow { get; private set; }
         /// <summary>도포 자락 밑단이 애니메이션 자세에서 밀려난 평균 (수평, m, 자동 점검용)</summary>
         public Vector3 SkirtDriftVec { get; private set; }
+        /// <summary>머리띠 끈 끝이 애니메이션 자세에서 밀려난 평균 (m, 자동 점검용)</summary>
+        public Vector3 BandDriftVec { get; private set; }
+        /// <summary>도포 자락 밑단·머리띠 끈 끝이 골반(머리)에 대해 도는 빠르기 (°/초, 자동 점검용). 클수록 깃발처럼 퍼덕인다</summary>
+        public float SkirtFlapRate { get; private set; }
+        public float BandFlapRate { get; private set; }
         /// <summary>도포 자락 밑단이 허리(줄 뿌리)보다 평균 얼마나 아래 있나 (m, 자동 점검용). 자락이 허리까지 뒤집히면 작아진다</summary>
         public float SkirtHemDrop { get; private set; }
 
@@ -82,6 +96,7 @@ namespace Murim
             public Group g;
             public int kind; // 0 자락, 1 끈, 2 머리, 3 소매
             public float seed;
+            public Vector3 lastRel;      // 지난 프레임 끝마디 방향 (부모 뼈 기준, 퍼덕임 빠르기 재기)
             public Vector3 rootNow;
             public Quaternion parentNow;
             public Transform[] bones;   // n개 + 끝(_end)
@@ -91,6 +106,8 @@ namespace Murim
             public Vector3[] pos, prev;
             public Vector3[] anim;      // 이번 프레임 애니메이션 자세의 관절 위치
             public Vector3[] tgt;       // 도포 자락: 가려는 자세의 관절 위치
+            public Vector3[] smoothDir; // 도포 자락: 천천히 따라가는 가려는 방향 (들릴 땐 빨리, 내려앉을 땐 천천히)
+            public bool smoothReady;
             public Vector3[] tgtDir;    // 마디마다 가려는 방향 (끈·머리·소매는 애니메이션 그대로, 도포 자락은 BuildSkirtTargets가 만든다). 절대 각도 한계의 기준
             public Vector3 radial, side, outward; // 도포 자락: 몸 중심에서 이 줄 쪽(수평), 허리 둘레 방향, 다리에 밀릴 때 넘어갈 쪽(바깥·위)
             public Vector3 lastRoot;
@@ -107,6 +124,11 @@ namespace Murim
         Vector3 bodyPrev, bodyVel;   // 몸(이 오브젝트)의 위치·속도: 게임 중력으로 떨어지는 몸을 옷이 따라 떨어지게
         bool bodyReady;
         float bodyFall;              // 몸이 실제 중력(9.8)보다 더 빨리 떨어지는 만큼 (m/s², 0 이상)
+        Vector3 runWind;             // 도포 자락이 받는 달리는 바람 (부드럽게 바뀐다)
+        float fallWind;              // 내려올 때 아래에서 받는 바람 (m/s, 부드럽게)
+        float simDt, flapClock, simAcc;
+        const float StepTime = 1f / 120f;
+        const int MaxSteps = 4;
         float[][] restGap;                                // ring[a]와 ring[a+1]의 관절별 쉬는 거리 (골반 크기 1 기준)
         bool[] slit;                                      // ring[a]와 ring[a+1] 사이가 옆트임인가
         Transform ringParent;
@@ -136,6 +158,7 @@ namespace Murim
                 c.anim = new Vector3[m];
                 c.tgtDir = new Vector3[m];
                 c.tgt = new Vector3[m];
+                c.smoothDir = new Vector3[m];
                 c.prev = new Vector3[m];
                 for (int i = 0; i < m; i++)
                 {
@@ -232,7 +255,7 @@ namespace Murim
         }
 
         /// <summary>줄·관절마다 조금씩 다르게 펄럭이는 바람 (천의 물결)</summary>
-        Vector3 WindAt(Chain c, int i) => WindNow * (0.5f + Mathf.PerlinNoise(time * 1.9f + c.seed, i * 0.61f + 0.3f));
+        Vector3 WindAt(Chain c, int i) => WindNow * (0.5f + Mathf.PerlinNoise(time * 0.75f + c.seed, i * 0.61f + 0.3f));
 
         /// <summary>한 프레임 흔들림 계산. 애니메이션이 이미 이번 프레임 자세를 정한 뒤에 부른다.</summary>
         public void Simulate(float dt)
@@ -265,6 +288,7 @@ namespace Murim
                     c.lastRoot = c.rootNow;
                     c.lastParent = c.parentNow;
                     c.ready = true;
+                    c.smoothReady = false;
                 }
                 Vector3 from = c.rootNow;
                 for (int i = 0; i < c.pos.Length; i++)
@@ -281,11 +305,18 @@ namespace Murim
                 capA[n] = Vector3.LerpUnclamped(pa, pb, cap.fa);
                 capB[n] = Vector3.LerpUnclamped(pa, pb, cap.fb);
             }
+            simDt = dt;
             if (ring.Count > 2) BuildSkirtTargets();
-            if (dt > 0f)
+            // 늘 같은 크기(1/120초)로 나눠 계산한다: 화면이 초당 몇 번 그려지든 옷이 똑같이 늘어지고 바람을 받는다.
+            // (나누는 크기가 프레임마다 다르면, 자세 쪽으로 당기는 힘은 그 크기에, 중력·바람은 그 제곱에 비례해
+            //  프레임이 아주 많을 때 중력·바람이 거의 안 먹었다)
+            simAcc += dt;
+            int steps = Mathf.Min(MaxSteps, Mathf.FloorToInt(simAcc / StepTime));
+            simAcc -= steps * StepTime;
+            if (simAcc > StepTime) simAcc = 0f;   // 너무 늦어진 만큼은 버린다
+            if (steps > 0)
             {
-                int steps = Mathf.Clamp(Mathf.CeilToInt(dt * 90f), 1, 4);
-                float h = dt / steps;
+                float h = StepTime;
                 for (int s = 1; s <= steps; s++)
                 {
                     float t = (float)s / steps;
@@ -303,12 +334,14 @@ namespace Murim
             int nS = 0;
             foreach (var c in chains)
             {
+                // 이번 프레임에 계산을 건너뛰었으면 마지막 계산 뒤 몸이 움직인 만큼 옮겨 보인다 (옷이 몸에서 떨어져 보이지 않게)
+                Vector3 lag = c.rootNow - c.lastRoot;
                 for (int i = 0; i < c.pos.Length; i++)
                 {
                     Transform b = c.bones[i];
                     b.localRotation = c.initLocal[i];
                     Vector3 cur = b.rotation * c.axis[i];
-                    Vector3 want = c.pos[i] - b.position;
+                    Vector3 want = c.pos[i] + lag - b.position;
                     if (want.sqrMagnitude < 1e-8f) continue;
                     float ang = Vector3.Angle(cur, want);
                     if (c.kind == 0) { maxS = Mathf.Max(maxS, ang); sumS += ang; nS++; }
@@ -318,11 +351,41 @@ namespace Murim
                     b.rotation = Quaternion.FromToRotation(cur, want) * b.rotation;
                 }
             }
+            flapClock += dt;
+            if (dt > 0f && flapClock >= 1f / 30f)   // 1/30초마다 재서 프레임이 아주 짧을 때의 잔떨림은 빼고 눈에 보이는 펄럭임만
+            {
+                float span = flapClock;
+                flapClock = 0f;
+                float rs = 0f, rb = 0f;
+                int ns = 0, nb = 0;
+                foreach (var c in chains)
+                {
+                    if (c.kind != 0 && c.kind != 1) continue;
+                    int e = c.pos.Length - 1;
+                    Vector3 from = e > 0 ? c.pos[e - 1] : c.rootNow;
+                    Vector3 rel = Quaternion.Inverse(c.parentNow) * (c.pos[e] - from).normalized;
+                    if (c.lastRel.sqrMagnitude > 0.5f)
+                    {
+                        float r = Vector3.Angle(c.lastRel, rel) / span;
+                        if (c.kind == 0) { rs += r; ns++; } else { rb += r; nb++; }
+                    }
+                    c.lastRel = rel;
+                }
+                SkirtFlapRate = ns > 0 ? rs / ns : 0f;
+                BandFlapRate = nb > 0 ? rb / nb : 0f;
+            }
             MaxSkirtSwing = maxS;
             MaxBandSwing = maxB;
             MaxHairSwing = maxH;
             MaxSleeveSwing = maxV;
             MeanSkirtSwing = nS > 0 ? sumS / nS : 0f;
+            {
+                Vector3 bd = Vector3.zero;
+                int nbd = 0;
+                foreach (var c in chains)
+                    if (c.kind == 1) { int e = c.pos.Length - 1; bd += c.pos[e] - c.anim[e]; nbd++; }
+                BandDriftVec = nbd > 0 ? bd / nbd : Vector3.zero;
+            }
             if (ring.Count > 0)
             {
                 Vector3 drift = Vector3.zero;
@@ -487,13 +550,19 @@ namespace Murim
             float follow = Mathf.Lerp(skirtTiltFollow, 1f, Mathf.InverseLerp(50f, 110f, tilt));
             Quaternion swing = Quaternion.FromToRotation(Vector3.up, upNow);
             Quaternion unTilt = Quaternion.Slerp(Quaternion.identity, swing, follow) * Quaternion.Inverse(swing);
-            Vector3 run = Vector3.ClampMagnitude(-Vector3.ProjectOnPlane(bodyVel, Vector3.up) * skirtRunLean, skirtRunLeanMax);
+            Vector3 runNow = Vector3.ClampMagnitude(-Vector3.ProjectOnPlane(bodyVel, Vector3.up) * skirtRunLean, skirtRunLeanMax);
+            float kw = simDt > 0f ? 1f - Mathf.Exp(-simDt / Mathf.Max(0.01f, runWindTime)) : 0f;
+            runWind = Vector3.Lerp(runWind, runNow, kw);
+            fallWind = Mathf.Lerp(fallWind, Mathf.Clamp(-bodyVel.y * fallFlare, 0f, fallFlareMax), kw);
+            Vector3 run = runWind;
+            float runMag = run.magnitude;
             Vector3 center = Vector3.zero;   // 허리 고리의 가운데 (골반 뼈는 그보다 뒤에 있다)
             foreach (var c in ring) center += c.rootNow;
             center /= ring.Count;
             float clear = skirt.radius + skirtLegClear;
-            foreach (var c in ring)
+            for (int a = 0; a < ring.Count; a++)
             {
+                var c = ring[a];
                 Vector3 rad = Vector3.ProjectOnPlane(c.rootNow - center, upNow);
                 if (rad.sqrMagnitude > 1e-8f) c.radial = rad.normalized;
                 c.side = Vector3.Cross(upNow, c.radial).normalized;
@@ -505,7 +574,10 @@ namespace Murim
                 {
                     Vector3 d = unTilt * c.tgtDir[i];
                     // 바람(달리는 바람 + 자연 바람)을 받아 기운다: 중력과 견준 각도만큼, 밑단으로 갈수록 더
-                    Vector3 F = (run + WindAt(c, i) * skirt.wind) * ((i + 1f) / n);
+                    // 큰 물결: 허리를 따라 돌며 밑단 쪽으로 천천히 흘러내린다 (달릴수록 크게)
+                    float wave = Mathf.Sin(2f * Mathf.PI * billowFreq * time - i * 0.9f - a * 0.55f);
+                    Vector3 F = (run * (1f + billowAmount * wave) + Vector3.up * (billowAmount * 0.3f * runMag * wave)
+                                 + c.radial * fallWind + WindAt(c, i) * skirt.wind) * ((i + 1f) / n);
                     d = Quaternion.FromToRotation(Vector3.down, Vector3.down * Mathf.Max(1f, skirt.gravity) + F) * d;
                     Vector3 end = PushSkirt(c, start, start + d * c.len[i], clear, true);
                     c.tgt[i] = end;
@@ -529,6 +601,10 @@ namespace Murim
                     }
                 }
             }
+            // 무거운 천처럼: 다리·바람에 들릴 때(아래에서 멀어질 때)는 빨리 따라가고, 다시 내려앉을 때는 천천히.
+            // 걸음마다 다리가 자락을 차 올렸다 놓아도 자락이 곧바로 떨어지지 않아 깃발처럼 퍼덕이지 않는다
+            float kUp = simDt > 0f ? 1f - Mathf.Exp(-simDt / Mathf.Max(0.005f, skirtLiftTime)) : 1f;
+            float kDown = simDt > 0f ? 1f - Mathf.Exp(-simDt / Mathf.Max(0.005f, skirtSettleTime)) : 1f;
             foreach (var c in ring)
             {
                 Vector3 start = c.rootNow;
@@ -537,7 +613,12 @@ namespace Murim
                     Vector3 d = c.tgt[i] - start;
                     if (d.sqrMagnitude > 1e-10f) c.tgtDir[i] = d.normalized;
                     start = c.tgt[i];
+                    if (!c.smoothReady) c.smoothDir[i] = c.tgtDir[i];
+                    float aNew = Vector3.Angle(Vector3.down, c.tgtDir[i]), aOld = Vector3.Angle(Vector3.down, c.smoothDir[i]);
+                    c.smoothDir[i] = Vector3.Slerp(c.smoothDir[i], c.tgtDir[i], aNew > aOld ? kUp : kDown).normalized;
+                    c.tgtDir[i] = c.smoothDir[i];
                 }
+                c.smoothReady = true;
             }
         }
 

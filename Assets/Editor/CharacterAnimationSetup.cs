@@ -96,8 +96,8 @@ public static class CharacterAnimationSetup
             airTree.blendParameter = "VertSpeed";
             airTree.blendType = BlendTreeType.Simple1D;
             airTree.useAutomaticThresholds = false;
-            airTree.AddChild(C("Jump_Loop"), -3f);
-            airTree.AddChild(C("Air_Tuck") ?? C("Jump_Loop"), 4f);
+            airTree.AddChild(C("Qinggong_Air_Fall_Loop") ?? C("Jump_Loop"), -3f);   // 내려올 때: 학처럼 한 다리를 곧게
+            airTree.AddChild(C("Qinggong_Air_Rise_Loop") ?? C("Air_Tuck") ?? C("Jump_Loop"), 4f);   // 오를 때: 앞무릎을 끌어올리고 뒷다리는 길게
 
             // 제자리 도약: 땅을 박차는 장면부터 무릎 당기기까지만
             var takeoff = S("Takeoff", "Takeoff", 1.3f);

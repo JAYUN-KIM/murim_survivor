@@ -212,6 +212,7 @@ public static partial class MovementTestBuilder
         combat.experience = exp;
         combat.visual = visual;
         combat.fxMaterial = mFx;
+        combat.glowMaterial = GlowMaterial();
         combat.bladeMaterial = mSteel;
         var modelAnimator = model.GetComponent<Animator>();
         if (modelAnimator != null)
@@ -463,6 +464,8 @@ public static partial class MovementTestBuilder
                 foreach (var smr in go.GetComponentsInChildren<SkinnedMeshRenderer>()) smr.updateWhenOffscreen = true;
                 // 옷자락·머리띠 끈·옆머리 흔들림 (spr_* 뼈가 없으면 스스로 꺼진다)
                 go.AddComponent<ClothSpring>();
+                // 문파마다 다른 옷차림: 고른 문파의 몸 메시만 켠다
+                go.AddComponent<SectOutfit>();
             }
             else if (b.size.y > 0.01f && Mathf.Abs(b.size.y - 1.9f) > 0.3f) go.transform.localScale *= 1.9f / b.size.y; // 정적 모델일 때 키 보정
         }
@@ -606,6 +609,19 @@ public static partial class MovementTestBuilder
         if (m == null) { m = new Material(Shader.Find("Standard")); AssetDatabase.CreateAsset(m, p); }
         m.color = color;
         m.SetFloat("_Glossiness", 0.1f);
+        EditorUtility.SetDirty(m);
+        return m;
+    }
+
+    /// <summary>빛을 더하는 재질 (검기·불티): 겹칠수록 밝아진다. 정점 색·알파를 쓴다.</summary>
+    static Material GlowMaterial()
+    {
+        string p = $"{MatDir}/FxGlow.mat";
+        var sh = Shader.Find("Legacy Shaders/Particles/Additive") ?? Shader.Find("Mobile/Particles/Additive") ?? Shader.Find("Sprites/Default");
+        var m = AssetDatabase.LoadAssetAtPath<Material>(p);
+        if (m == null) { m = new Material(sh); AssetDatabase.CreateAsset(m, p); }
+        m.shader = sh;
+        if (m.HasProperty("_TintColor")) m.SetColor("_TintColor", new Color(0.5f, 0.5f, 0.5f, 0.5f)); // 2배로 곱해져 정점 색 그대로
         EditorUtility.SetDirty(m);
         return m;
     }

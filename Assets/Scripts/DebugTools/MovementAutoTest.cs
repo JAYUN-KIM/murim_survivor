@@ -674,7 +674,7 @@ namespace Murim.DebugTools
                 cloth.breeze = 0f; cloth.gust = 0f;
                 yield return Reset(90f);
                 Move(0, 1);
-                float band = 0f, skirtRun = 0f, gapRun = 0f, sleeveRun = 0f, gapSum = 0f, dropSum = 0f, dropMin = 9f;
+                float band = 0f, skirtRun = 0f, gapRun = 0f, sleeveRun = 0f, gapSum = 0f, dropSum = 0f, dropMin = 9f, flapS = 0f, flapB = 0f;
                 int runN = 0;
                 float dropRest = cloth.SkirtHemDrop;
                 for (float t = 0; t < 1.2f; t += Time.deltaTime)
@@ -684,6 +684,7 @@ namespace Murim.DebugTools
                         band = Mathf.Max(band, cloth.MaxBandSwing); skirtRun = Mathf.Max(skirtRun, cloth.MaxSkirtSwing);
                         gapRun = Mathf.Max(gapRun, cloth.MaxSkirtGap); sleeveRun = Mathf.Max(sleeveRun, cloth.MaxSleeveSwing);
                         gapSum += cloth.MaxSkirtGap; dropSum += cloth.SkirtHemDrop; dropMin = Mathf.Min(dropMin, cloth.SkirtHemDrop); runN++;
+                        flapS += cloth.SkirtFlapRate; flapB += cloth.BandFlapRate;
                     }
                     yield return null;
                 }
@@ -700,6 +701,16 @@ namespace Murim.DebugTools
                 bool finite = true;
                 foreach (var tr in cloth.GetComponentsInChildren<Transform>())
                     if (tr.name.StartsWith("spr_") && !(float.IsFinite(tr.position.x) && float.IsFinite(tr.position.y) && float.IsFinite(tr.position.z))) finite = false;
+                // 깃발처럼 잘게 퍼덕이지 않고 묵직하게: 밑단·끈 끝이 몸에 대해 도는 빠르기 (1/30초마다 잼)
+                flapS /= Mathf.Max(1, runN); flapB /= Mathf.Max(1, runN);
+                Check("옷 흔들림: 달려도 자락·끈이 깃발처럼 잘게 퍼덕이지 않음", flapS < 450f && flapB < 1300f,
+                    $"밑단 평균 {flapS:0}°/초, 끈 끝 평균 {flapB:0}°/초");
+                var outfit = cloth.GetComponent<Murim.Combat.SectOutfit>();
+                int shownBodies = 0;
+                if (outfit != null)
+                    foreach (var r in outfit.GetComponentsInChildren<SkinnedMeshRenderer>()) if (r.name.StartsWith("Body_") && r.enabled) shownBodies++;
+                Check("문파 옷차림: 몸 메시 셋 중 고른 문파 하나만 보임", outfit != null && outfit.BodyCount == 3 && shownBodies == 1,
+                    outfit == null ? "SectOutfit 없음" : $"몸 메시 {outfit.BodyCount}개, 보이는 것 {shownBodies}개 ({outfit.Shown})");
                 Check("옷 흔들림: 달리면 머리띠 끈이 뒤로 휘날림", cloth.ChainCount == 18 && band > 20f, $"줄={cloth.ChainCount} 끈 최대 {band:0}°");
                 Check("옷 흔들림: 달릴 때 도포 자락이 다리에 밀려 움직임", skirtRun > 6f, $"자락 최대 {skirtRun:0}°");
                 // 무릎이 앞자락을 들 때 밑단이 천막처럼 잠깐 늘어나는 건 괜찮다: 평소(평균)에 묶여 있고, 가장 크게 늘어나도 날개처럼 찢어지지 않으면 된다
@@ -710,18 +721,24 @@ namespace Murim.DebugTools
                 Check("옷 흔들림: 넓은 소매 자락이 팔 움직임에 늦게 따라와 흔들림", sleeveRun > 8f, $"소매 자락 최대 {sleeveRun:0}°");
                 Check("옷 흔들림: 멈추면 가라앉고 값이 깨지지 않음", finite && skirtRest < skirtRun && wobble < 4f, $"멈춘 뒤 자락 {skirtRest:0}° 출렁임 {wobble:0.0}° (달릴 때 {skirtRun:0}°)");
                 // 바람: 서 있어도 돌풍에 자락·끈이 나부낀다 (잔잔할 때와 센 돌풍일 때 밑단 위치를 비교)
+                // 바람은 캐릭터 옆에서 분다 (뒤에서 불면 끈이 등에 눌려 움직일 데가 없다: 서 있는 방향에 따라 결과가 바뀌지 않게)
+                Vector3 heading0 = cloth.windHeading;
+                cloth.windHeading = cloth.transform.right;
                 cloth.breeze = 0f; cloth.gust = gust0; cloth.gustOverride = 0f;
                 yield return new WaitForSeconds(1.5f);
                 Vector3 calm = Vector3.zero;
                 float bandCalm = 0f;
+                Vector3 bandCalmV = Vector3.zero;
+                float bandDrift = 0f;
                 int calmN = 0;
                 for (float t = 0; t < 0.5f; t += Time.deltaTime)
                 {
-                    calm += cloth.SkirtDriftVec; calmN++;
+                    calm += cloth.SkirtDriftVec; calmN++; bandCalmV += cloth.BandDriftVec;
                     bandCalm = Mathf.Max(bandCalm, cloth.MaxBandSwing);
                     yield return null;
                 }
                 calm /= Mathf.Max(1, calmN);
+                bandCalmV /= Mathf.Max(1, calmN);
                 cloth.breeze = breeze0; cloth.gustOverride = 1f;
                 float driftMax = 0f, bandGust = 0f, maxHi = 0f, gapStand = 0f, windHi = 0f;
                 for (float t = 0; t < 2.5f; t += Time.deltaTime)
@@ -730,15 +747,17 @@ namespace Murim.DebugTools
                     {
                         driftMax = Mathf.Max(driftMax, (cloth.SkirtDriftVec - calm).magnitude);
                         bandGust = Mathf.Max(bandGust, cloth.MaxBandSwing);
+                        bandDrift = Mathf.Max(bandDrift, (cloth.BandDriftVec - bandCalmV).magnitude);
                         maxHi = Mathf.Max(maxHi, cloth.MaxSkirtSwing); gapStand = Mathf.Max(gapStand, cloth.MaxSkirtGap);
                         windHi = Mathf.Max(windHi, cloth.WindNow.magnitude);
                     }
                     yield return null;
                 }
                 cloth.gustOverride = -1f;
+                cloth.windHeading = heading0;
                 // 칼 든 자세는 다리를 벌려 자락이 쉬어도 35°쯤 밀려 있다: 돌풍에 20°쯤 더 기울어도 뒤집힘(90° 넘게)과는 멀다
-                Check("바람: 서 있어도 돌풍에 자락·끈이 나부낌", driftMax > 0.08f && bandGust > bandCalm + 10f && maxHi < 75f && gapStand < 1.45f,
-                    $"돌풍 때 밑단 {driftMax * 100f:0.0}cm 밀림, 끈 {bandCalm:0}°→{bandGust:0}° (자락 가장 큰 {maxHi:0}°, 이웃 줄 {gapStand:0.00}배, 바람 {windHi:0.0}m/s²)");
+                Check("바람: 서 있어도 돌풍에 자락·끈이 나부낌", driftMax > 0.08f && bandDrift > 0.05f && maxHi < 75f && gapStand < 1.45f,
+                    $"돌풍 때 밑단 {driftMax * 100f:0.0}cm·끈 끝 {bandDrift * 100f:0.0}cm 밀림 (자락 가장 큰 {maxHi:0}°, 이웃 줄 {gapStand:0.00}배, 바람 {windHi:0.0}m/s²)");
                 // 정면에서 본 옷차림
                 yield return Reset(270f);
                 yield return new WaitForSeconds(0.6f);

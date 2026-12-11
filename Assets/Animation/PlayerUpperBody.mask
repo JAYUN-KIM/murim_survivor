@@ -283,7 +283,11 @@ AvatarMask:
     m_Weight: 0
   - m_Path: Armature/root/pelvis/thigh_r/calf_r/foot_r/ball_r/ball_leaf_r
     m_Weight: 0
-  - m_Path: Body
+  - m_Path: Body_Hwasan
+    m_Weight: 0
+  - m_Path: Body_Jongnam
+    m_Weight: 0
+  - m_Path: Body_Mudang
     m_Weight: 0
   - m_Path: FrontMarker
     m_Weight: 0

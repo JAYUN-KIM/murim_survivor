@@ -732,13 +732,17 @@ def export(name, pal_fn, enemy):
         AA.make_player_actions(arm)
         SA.make_sword_actions(arm, os.path.dirname(OUT))
         PO.add_spring_bones(arm)
-    pal = pal_fn()  # 재질은 씬을 비운 뒤에 만들어야 한다
-    B = Builder(arm)
+    # 재질은 씬을 비운 뒤에 만들어야 한다
     if enemy:
-        make_body(B, pal, enemy)
+        B = Builder(arm)
+        make_body(B, pal_fn(), enemy)
+        B.build("Body")
     else:
-        PO.build_player(B, arm, pal)
-    B.build("Body")
+        # 주인공은 문파마다 옷차림이 다르다: 몸 메시 셋(Body_Hwasan/Jongnam/Mudang)이 같은 뼈대를 쓴다. 게임이 고른 문파 것만 켠다
+        for sect in PO.STYLES:
+            B = Builder(arm)
+            PO.build_player(B, arm, pal_fn(sect), sect)
+            B.build(f"Body_{sect}")
     bpy.ops.object.empty_add(type="PLAIN_AXES", location=(0, -0.4, 1.0))
     bpy.context.active_object.name = "FrontMarker"
     # 칼날 밑동·끝 표시: 게임에서 검 궤적(잔상)과 불똥 위치를 잡는다. 오른손 뼈에 붙인다 (쉬는 자세 기준)
@@ -773,24 +777,45 @@ def export(name, pal_fn, enemy):
     print("[make_characters] exported", path, "actions:", [a.name for a in bpy.data.actions])
 
 
-def PLAYER(): return {  # 색은 기준 그림(흰 도포·청회색 단·검은 토시와 장화)에 맞춤
-    "robe": mat("Robe_White", (0.92, 0.91, 0.88)),
-    "trim": mat("Robe_Blue", (0.37, 0.46, 0.60)),
-    "trim_dark": mat("Robe_Blue_Dark", (0.28, 0.36, 0.49)),
-    "pants": mat("Pants_Charcoal", (0.16, 0.17, 0.21)),
-    "boot": mat("Boot_Black", (0.07, 0.07, 0.08), rough=0.6),
-    "bracer": mat("Bracer_Black", (0.09, 0.09, 0.10), rough=0.6),
-    "bracer_band": mat("Bracer_Band", (0.24, 0.29, 0.38)),
-    "skin": mat("Skin", (0.93, 0.78, 0.65)),
-    "hair": mat("Hair", (0.05, 0.05, 0.06)),
-    "eye": mat("Eye_Dark", (0.10, 0.07, 0.05)),
-    "eye_white": mat("Eye_White", (0.90, 0.88, 0.84)),
-    "mouth": mat("Mouth", (0.62, 0.36, 0.32)),
-    "steel": mat("Steel", (0.86, 0.88, 0.93), rough=0.22, metal=0.55),
-    "brass": mat("Brass", (0.80, 0.62, 0.25), rough=0.4, metal=0.7),
-    "grip": mat("Grip_Brown", (0.22, 0.13, 0.08), rough=0.8),
-    "grip_wrap": mat("Grip_Wrap", (0.34, 0.21, 0.12), rough=0.8),
+SECT_COLORS = {   # 문파별 옷 색 (겉옷, 단, 짙은 단, 바지, 무늬, 토시 띠)
+    "Hwasan": dict(robe=(0.10, 0.09, 0.11), trim=(0.70, 0.13, 0.22), trim_dark=(0.42, 0.07, 0.13), pants=(0.08, 0.07, 0.08),
+                   accent=(0.98, 0.62, 0.74), bracer_band=(0.70, 0.13, 0.22), grip=(0.42, 0.06, 0.10), grip_wrap=(0.12, 0.05, 0.06)),
+    "Jongnam": dict(robe=(0.15, 0.19, 0.33), trim=(0.80, 0.60, 0.25), trim_dark=(0.50, 0.36, 0.14), pants=(0.12, 0.13, 0.17),
+                    accent=(0.86, 0.68, 0.30), bracer_band=(0.80, 0.60, 0.25), grip=(0.22, 0.13, 0.08), grip_wrap=(0.34, 0.21, 0.12)),
+    "Mudang": dict(robe=(0.78, 0.86, 0.92), trim=(0.20, 0.36, 0.52), trim_dark=(0.12, 0.22, 0.34), pants=(0.86, 0.88, 0.90),
+                   accent=(0.96, 0.97, 0.98), bracer_band=(0.20, 0.36, 0.52), grip=(0.90, 0.90, 0.86), grip_wrap=(0.20, 0.36, 0.52)),
 }
+
+
+def PLAYER(sect="Jongnam"):
+    c = SECT_COLORS[sect]
+    return {
+        "robe": mat(f"Robe_{sect}", c["robe"]),
+        "trim": mat(f"Trim_{sect}", c["trim"]),
+        "trim_dark": mat(f"TrimDark_{sect}", c["trim_dark"]),
+        "pants": mat(f"Pants_{sect}", c["pants"]),
+        "accent": mat(f"Accent_{sect}", c["accent"], rough=0.6),
+        "bracer_band": mat(f"BracerBand_{sect}", c["bracer_band"]),
+        "grip": mat(f"Grip_{sect}", c["grip"], rough=0.8),
+        "grip_wrap": mat(f"GripWrap_{sect}", c["grip_wrap"], rough=0.8),
+        "boot": mat("Boot_Black", (0.07, 0.07, 0.08), rough=0.6),
+        "bracer": mat("Bracer_Black", (0.09, 0.09, 0.10), rough=0.6),
+        "skin": mat("Skin", (0.93, 0.78, 0.65)),
+        "hair": mat("Hair", (0.05, 0.05, 0.06)),
+        "eye": mat("Eye_Dark", (0.10, 0.07, 0.05)),
+        "eye_white": mat("Eye_White", (0.90, 0.88, 0.84)),
+        "mouth": mat("Mouth", (0.62, 0.36, 0.32)),
+        "steel": mat("Steel", (0.86, 0.88, 0.93), rough=0.22, metal=0.55),
+        "brass": mat("Brass", (0.80, 0.62, 0.25), rough=0.4, metal=0.7),
+        "jade": mat("Jade", (0.30, 0.72, 0.55), rough=0.3),
+        "tassel": mat("Tassel_Gold", (0.95, 0.76, 0.24), rough=0.7),
+        "leather": mat("Leather_Brown", (0.34, 0.21, 0.12), rough=0.7),
+        "leather_dark": mat("Leather_Dark", (0.17, 0.11, 0.07), rough=0.7),
+        "hat": mat("Hat_Straw", (0.74, 0.62, 0.40), rough=0.9),
+        "hat_dark": mat("Hat_Band", (0.20, 0.15, 0.10), rough=0.8),
+    }
+
+
 export("Player.fbx", PLAYER, enemy=False)
 
 def ENEMY(): return {

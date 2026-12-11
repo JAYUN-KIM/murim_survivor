@@ -2,13 +2,17 @@ using UnityEngine;
 
 namespace Murim.Combat
 {
-    /// <summary>부채꼴(또는 원형) 검기 잔상. 메시를 즉석에서 만들고 0.2초 동안 퍼지며 사라진다.</summary>
+    /// <summary>
+    /// 베는 순간 퍼지는 초승달 검기 (원형이면 고리). 메시를 즉석에서 만들고 짧은 시간 동안 퍼지며 사라진다.
+    /// 두 겹: 가운데가 두툼하고 양 끝이 뾰족한 문파 색 초승달 + 바깥 가장자리를 따라 하얗게 달아오른 날.
+    /// 빛을 더하는 재질(FxGlow)로 그려 겹칠수록 밝다. 색은 정점 색에 담아 매 프레임 옅어진다.
+    /// </summary>
     public class SlashEffect : MonoBehaviour
     {
-        MeshRenderer mr;
         MeshFilter mf;
-        MaterialPropertyBlock block;
         Color color;
+        Color[] baseCols, cols;
+        Vector3 drift;
         float t, duration;
 
         public static void Spawn(Vector3 center, Vector3 dir, float radius, float arcDeg, Color color, Material mat, float duration = 0.2f)
@@ -19,42 +23,63 @@ namespace Murim.Combat
             go.transform.SetPositionAndRotation(center, Quaternion.LookRotation(dir.normalized));
             var s = go.AddComponent<SlashEffect>();
             s.mf = go.AddComponent<MeshFilter>();
-            s.mr = go.AddComponent<MeshRenderer>();
-            s.mr.sharedMaterial = mat;
-            s.mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            s.mr.receiveShadows = false;
-            s.mf.sharedMesh = BuildArc(radius, Mathf.Clamp(arcDeg, 5f, 360f));
-            s.block = new MaterialPropertyBlock();
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
             s.color = color;
-            s.duration = duration;
+            s.duration = duration * 1.25f;
+            bool ring = arcDeg >= 359f;
+            s.mf.sharedMesh = BuildArc(radius, Mathf.Clamp(arcDeg, 5f, 360f), color, out s.baseCols);
+            s.cols = new Color[s.baseCols.Length];
+            // 초승달은 베는 쪽으로 조금 밀려 나가며 퍼진다
+            s.drift = ring ? Vector3.zero : dir.normalized * radius * 0.18f;
             s.Apply(0f);
         }
 
-        static Mesh BuildArc(float radius, float arcDeg)
+        static Mesh BuildArc(float radius, float arcDeg, Color color, out Color[] colsOut)
         {
-            int seg = Mathf.Max(6, Mathf.CeilToInt(arcDeg / 6f));
-            float inner = radius * 0.55f;
-            var verts = new Vector3[(seg + 1) * 2];
+            bool ring = arcDeg >= 359f;
+            int seg = Mathf.Max(8, Mathf.CeilToInt(arcDeg / 5f));
+            int per = seg + 1;
+            // 두 겹: 문파 색 초승달(안쪽 v0 → 바깥 v1), 하얀 날(v2 → v3, 바깥 가장자리)
+            var verts = new Vector3[per * 4];
             var cols = new Color[verts.Length];
-            var tris = new int[seg * 6];
+            var tris = new int[seg * 12];
             float start = -arcDeg * 0.5f;
+            float mx = Mathf.Max(color.r, Mathf.Max(color.g, color.b, 1e-3f));
+            color = new Color(Mathf.Pow(color.r / mx, 1.6f), Mathf.Pow(color.g / mx, 1.6f), Mathf.Pow(color.b / mx, 1.6f), color.a);   // 진하게
+            Color hot = Color.Lerp(color, Color.white, 0.25f);
             for (int i = 0; i <= seg; i++)
             {
-                float a = (start + arcDeg * i / seg) * Mathf.Deg2Rad;
+                float u = (float)i / seg;
+                float a = (start + arcDeg * u) * Mathf.Deg2Rad;
                 Vector3 d = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a));
-                verts[i * 2] = d * inner;
-                verts[i * 2 + 1] = d * radius;
-                // 끝자락은 흐리게, 바깥 가장자리는 진하게
-                float edge = arcDeg >= 359f ? 1f : Mathf.Sin(Mathf.PI * i / seg);
-                cols[i * 2] = new Color(1f, 1f, 1f, 0f);
-                cols[i * 2 + 1] = new Color(1f, 1f, 1f, edge);
+                // 가운데가 두툼하고 양 끝이 뾰족한 초승달 (고리는 고르게)
+                float body = ring ? 1f : Mathf.Pow(Mathf.Sin(Mathf.PI * u), 0.8f);
+                float thick = radius * (ring ? 0.28f : 0.42f) * body;
+                float outer = radius * (ring ? 1f : 0.96f + 0.04f * body);
+                verts[i * 4] = d * (outer - thick);
+                verts[i * 4 + 1] = d * outer;
+                verts[i * 4 + 2] = d * (outer - Mathf.Max(0.02f, thick * 0.22f));
+                verts[i * 4 + 3] = d * (outer + radius * 0.015f);
+                float edge = ring ? 1f : Mathf.Clamp01(body * 1.3f);
+                cols[i * 4] = new Color(color.r, color.g, color.b, 0f);
+                cols[i * 4 + 1] = new Color(hot.r, hot.g, hot.b, 0.9f * edge);
+                cols[i * 4 + 2] = new Color(hot.r, hot.g, hot.b, 0f);
+                cols[i * 4 + 3] = new Color(1f, 1f, 1f, edge);
                 if (i < seg)
                 {
-                    int v = i * 2, k = i * 6;
-                    tris[k] = v; tris[k + 1] = v + 1; tris[k + 2] = v + 3;
-                    tris[k + 3] = v; tris[k + 4] = v + 3; tris[k + 5] = v + 2;
+                    int k = i * 12;
+                    for (int layer = 0; layer < 2; layer++)
+                    {
+                        int v = i * 4 + layer * 2, n = v + 4, q = k + layer * 6;
+                        tris[q] = v; tris[q + 1] = v + 1; tris[q + 2] = n + 1;
+                        tris[q + 3] = v; tris[q + 4] = n + 1; tris[q + 5] = n;
+                    }
                 }
             }
+            colsOut = cols;
             var m = new Mesh { vertices = verts, colors = cols, triangles = tris };
             m.RecalculateBounds();
             return m;
@@ -74,11 +99,19 @@ namespace Murim.Combat
 
         void Apply(float x)
         {
-            transform.localScale = Vector3.one * Mathf.Lerp(0.8f, 1.05f, 1f - (1f - x) * (1f - x));
-            Color c = color;
-            c.a = color.a * (1f - x * x);
-            block.SetColor("_Color", c);
-            mr.SetPropertyBlock(block);
+            float grow = 1f - (1f - x) * (1f - x);
+            transform.localScale = Vector3.one * Mathf.Lerp(0.82f, 1.1f, grow);
+            if (x > 0f) transform.position += drift * (Time.deltaTime / duration);
+            // 하얀 날은 먼저 꺼지고, 문파 색 빛무리는 조금 더 남는다
+            float aGlow = color.a * (1f - x * x);
+            float aCore = Mathf.Clamp01(1f - x * 1.8f);
+            for (int i = 0; i < baseCols.Length; i++)
+            {
+                var c = baseCols[i];
+                c.a *= (i % 4) < 2 ? aGlow : aCore;
+                cols[i] = c;
+            }
+            mf.sharedMesh.colors = cols;
         }
     }
 }

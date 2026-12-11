@@ -306,9 +306,37 @@ class Author:
 ARMS_DOWN = [("upperarm_l", AY, 72), ("upperarm_r", AY, -72), ("lowerarm_l", AX, -12), ("lowerarm_r", AX, -12)]
 
 
+def rise_pose(arms_up=0.0, t=0.0):
+    """솟아오르는 자세 (비연: 제비가 차고 오르듯): 앞무릎을 가슴까지 끌어올려 발꿈치를 엉덩이에 붙이고,
+    뒷다리는 길게 뒤아래로 뻗어 발끝을 편다. 두 팔은 뒤로 젖힌 날개 (arms_up 1이면 머리 위로)."""
+    up = arms_up
+    s = 0.5 - 0.5 * math.cos(2 * math.pi * t)
+    return [
+        ("spine_01", AX, 9), ("spine_02", AX, 3), ("neck_01", AX, -10), ("Head", AX, 2),
+        ("thigh_l", AX, -104 + 4 * s), ("thigh_l", AZ, 6), ("calf_l", AX, 128), ("foot_l", AX, 42),
+        ("thigh_r", AX, 26 - 3 * s), ("calf_r", AX, 12), ("foot_r", AX, 62),
+        ("upperarm_l", AY, -6 - 50 * up + 4 * s), ("upperarm_l", AZ, 30 - 14 * up),
+        ("upperarm_r", AY, 6 + 50 * up - 4 * s), ("upperarm_r", AZ, -30 + 14 * up),
+        ("lowerarm_l", AZ, 14), ("lowerarm_r", AZ, -14), ("hand_l", AY, -18), ("hand_r", AZ, -150)]
+
+
+def crane_pose(t=0.0):
+    """내려오는 자세 (학이 내려앉듯): 오른다리는 곧게 내려 발끝을 아래로, 왼다리는 무릎을 앞옆으로 들어
+    발을 오른 무릎 곁에 붙인다. 두 팔은 날개처럼 펴서 천천히 오르내리고, 칼은 뒤로 눕힌다."""
+    s = 0.5 - 0.5 * math.cos(2 * math.pi * t)   # 0 → 1 → 0
+    return [
+        ("spine_01", AX, 5 - 2 * s), ("spine_02", AX, 2), ("neck_01", AX, -4), ("Head", AX, 5),
+        ("thigh_r", AX, -8 + 3 * s), ("calf_r", AX, 9), ("foot_r", AX, 62),
+        ("thigh_l", AX, -66 + 7 * s), ("thigh_l", AZ, 20), ("calf_l", AX, 116 - 4 * s), ("foot_l", AX, 46),
+        ("upperarm_l", AY, 16 - 14 * s), ("upperarm_l", AZ, 16 + 4 * s),
+        ("upperarm_r", AY, -16 + 14 * s), ("upperarm_r", AZ, -16 - 4 * s),
+        ("lowerarm_l", AZ, 12), ("lowerarm_r", AZ, -12), ("hand_l", AY, -16), ("hand_r", AZ, -150)]
+
+
 def make_qinggong_leap(arm):
-    """경공 도약: 준비(무릎을 깊게 굽히며 두 팔을 뒤로) → 박차기(팔을 앞위로 휘두르며 몸을 편다)
-    → 날아오르기(앞무릎을 높이 들고 뒷다리는 뒤로, 두 팔을 머리 위로 올렸다가 날개처럼 편다).
+    """경공 도약: 준비(무릎을 깊게 굽히며 두 팔을 뒤로) → 박차기(뒷다리로 땅을 차고 앞무릎을 끌어올리며 팔을 휘둘러 올림)
+    → 솟아오르기(앞무릎은 가슴까지, 뒷다리는 길게 뻗음, 팔은 머리 위에서 뒤로 젖힌 날개로)
+    → 꼭대기에서 학처럼 내려앉을 자세로 바뀐다.
     30fps. 6프레임(0.17초)에 가장 깊이 웅크리고 8프레임에 땅을 떠난다 — 게임 준비 시간 0.18초와 맞춘다."""
     A = Author(arm, "Qinggong_Leap")
     A.leg_ik("l")
@@ -323,50 +351,38 @@ def make_qinggong_leap(arm):
         ("spine_01", AX, 26), ("spine_02", AX, 10), ("spine_03", AX, 4), ("neck_01", AX, -18), ("Head", AX, -12),
         ("upperarm_l", AY, 48), ("upperarm_l", AZ, 62), ("upperarm_r", AY, -48), ("upperarm_r", AZ, -62),
         ("lowerarm_l", AX, -6), ("lowerarm_r", AX, -6)], planted())
-    # 박차기: 다리를 펴며 땅을 떠난다 (여기서부터 다리는 관절 회전)
+    # 박차기: 뒷다리(오른)는 발끝까지 펴서 땅을 차고, 앞무릎(왼)을 끌어올린다. 두 팔은 앞위로 휘둘러 몸을 끌어올린다
     A.key(8, (0, -0.02, 0.04), [
-        ("spine_01", AX, -4), ("spine_02", AX, -2), ("neck_01", AX, -8),
-        ("thigh_l", AX, -26), ("calf_l", AX, 36), ("foot_l", AX, 30),
-        ("thigh_r", AX, 6), ("calf_r", AX, 8), ("foot_r", AX, 45),
-        ("upperarm_l", AY, -28), ("upperarm_l", AZ, -36), ("upperarm_r", AY, 28), ("upperarm_r", AZ, 36),
+        ("spine_01", AX, 2), ("spine_02", AX, 0), ("neck_01", AX, -8),
+        ("thigh_l", AX, -62), ("calf_l", AX, 84), ("foot_l", AX, 34),
+        ("thigh_r", AX, 16), ("calf_r", AX, 6), ("foot_r", AX, 64),
+        ("upperarm_l", AY, -34), ("upperarm_l", AZ, -26), ("upperarm_r", AY, 34), ("upperarm_r", AZ, 26),
         ("lowerarm_l", AX, -10), ("lowerarm_r", AX, -10)])
-    # 날아오르기: 앞무릎을 높이, 두 팔은 머리 위로
-    A.key(12, (0, 0.0, 0.06), [
-        ("spine_01", AX, 4), ("neck_01", AX, -12),
-        ("thigh_l", AX, -96), ("calf_l", AX, 102), ("foot_l", AX, 34),
-        ("thigh_r", AX, 20), ("calf_r", AX, 30), ("foot_r", AX, 50),
-        ("upperarm_l", AY, -64), ("upperarm_l", AZ, -8), ("upperarm_r", AY, 64), ("upperarm_r", AZ, 8),
-        ("lowerarm_l", AX, -8), ("lowerarm_r", AX, -8), ("hand_r", AZ, -150)])
-    # 꼭대기: 두 팔을 날개처럼 옆으로 펴고, 앞무릎은 들고 뒷다리는 뒤로 (학이 나는 자세)
-    wings = [
-        ("spine_01", AX, 6), ("spine_02", AX, 2), ("neck_01", AX, -6),
-        ("thigh_l", AX, -80), ("calf_l", AX, 96), ("foot_l", AX, 34),
-        ("thigh_r", AX, 24), ("calf_r", AX, 62), ("foot_r", AX, 45),
-        ("upperarm_l", AY, 2), ("upperarm_l", AZ, 22), ("upperarm_r", AY, -2), ("upperarm_r", AZ, -22),
-        ("lowerarm_l", AZ, 12), ("lowerarm_r", AZ, -12), ("hand_l", AY, -20), ("hand_r", AZ, -150)]
-    A.key(18, (0, 0.0, 0.05), wings)
-    A.key(22, (0, 0.0, 0.04), [(b, ax, d * (0.9 if b.startswith(("thigh", "calf")) else 1.0)) for b, ax, d in wings])
+    A.key(12, (0, 0.0, 0.06), rise_pose(arms_up=1.0))
+    A.key(17, (0, 0.0, 0.06), rise_pose(arms_up=0.15))
+    # 꼭대기를 지나며 학 자세로: 앞무릎이 내려오고 뒷다리가 몸 아래로 모인다
+    A.key(22, (0, 0.0, 0.04), crane_pose(0.0))
     return A.bake()
 
 
-def float_pose(t):
-    """체공 자세. t=0~1 한 바퀴에서 팔이 천천히 오르내리고 다리가 조금 바뀐다."""
-    s = 0.5 - 0.5 * math.cos(2 * math.pi * t)   # 0 → 1 → 0
-    return (0, 0, 0.03 + 0.015 * s), [
-        ("spine_01", AX, 5 - 2 * s), ("spine_02", AX, 2), ("neck_01", AX, -2), ("Head", AX, 4),
-        ("thigh_l", AX, -50 + 8 * s), ("calf_l", AX, 75 - 5 * s), ("foot_l", AX, 35),
-        ("thigh_r", AX, 12 - 6 * s), ("calf_r", AX, 48 - 6 * s), ("foot_r", AX, 45),
-        ("upperarm_l", AY, 8 - 12 * s), ("upperarm_l", AZ, 18 + 6 * s),
-        ("upperarm_r", AY, -8 + 12 * s), ("upperarm_r", AZ, -18 - 6 * s),
-        ("lowerarm_l", AZ, 12), ("lowerarm_r", AZ, -12), ("hand_l", AY, -15), ("hand_r", AZ, -150)]
-
-
 def make_qinggong_float(arm):
-    """천천히 내려오는 체공 (반복): 두 팔을 날개처럼 편 채 바람을 타듯 오르내리고, 발끝은 아래를 향한다."""
+    """천천히 내려오는 체공 (반복): 학처럼 한 다리를 곧게 내리고 다른 무릎을 든 채, 두 팔을 날개처럼 펴고 오르내린다."""
     A = Author(arm, "Qinggong_Float_Loop")
     for f, t in ((1, 0.0), (13, 0.25), (25, 0.5), (37, 0.75), (49, 1.0)):
-        p, r = float_pose(t)
-        A.key(f, p, r)
+        A.key(f, (0, 0, 0.03 + 0.015 * (0.5 - 0.5 * math.cos(2 * math.pi * t))), crane_pose(t))
+    return A.bake()
+
+
+def make_air_loops(arm):
+    """연속 도약·벽 차기 같은 보통 공중 동작도 경공답게: 오를 때(비연)와 내려올 때(학) 두 반복 동작.
+    게임은 위아래 속도로 둘을 섞는다."""
+    A = Author(arm, "Qinggong_Air_Rise_Loop")
+    for f, t in ((1, 0.0), (11, 0.5), (21, 1.0)):
+        A.key(f, (0, 0, 0.05), rise_pose(arms_up=0.1, t=t))
+    A.bake()
+    A = Author(arm, "Qinggong_Air_Fall_Loop")
+    for f, t in ((1, 0.0), (13, 0.25), (25, 0.5), (37, 0.75), (49, 1.0)):
+        A.key(f, (0, 0, 0.03), crane_pose(t))
     return A.bake()
 
 
@@ -441,5 +457,6 @@ def make_wall_run(arm):
 def make_player_actions(arm):
     make_qinggong_leap(arm)
     make_qinggong_float(arm)
+    make_air_loops(arm)
     make_wall_run(arm)
     print(f"[anim_author] 벽 달려 오르기 동작 속도 {WALL_RUN_SPEED:.2f} m/s (게임에서 오르는 속도 ÷ 이 값으로 재생)")

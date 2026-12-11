@@ -149,6 +149,18 @@ def lerp_table(table, z):
     return table[-1][1:]
 
 
+# 문파마다 확연히 다른 옷차림 (색은 make_characters.py의 팔레트)
+#  hem: 도포 밑단 높이 / sleeve: 소매 굵기 배율, drop: 소매 자락 처짐 배율 / head: 머리 모양 / emblem: 등 무늬 / sword: 검 모양
+STYLES = {
+    # 화산파: 검은 무복에 매화빛 단. 무릎까지 오는 짧은 자락·좁은 소매로 날렵하게, 높이 묶은 말총머리에 붉은 댕기, 등에 매화
+    "Hwasan": dict(hem=0.55, sleeve=0.82, drop=0.35, head="ponytail", emblem="plum", sword="plum", shoulder=False, belt="sash"),
+    # 종남파: 짙은 남색 도포에 황토빛 단. 넓은 삿갓, 가죽 어깨받이, 쇠 장식 가죽띠, 폭 넓은 무거운 검
+    "Jongnam": dict(hem=0.33, sleeve=1.0, drop=0.8, head="hat", emblem=None, sword="broad", shoulder=True, belt="leather"),
+    # 무당파: 옅은 청회색 도복이 발목까지. 아주 넓은 소매, 상투에 도관(관), 등까지 내려오는 긴 머리, 등에 태극
+    "Mudang": dict(hem=0.16, sleeve=1.32, drop=1.6, head="crown", emblem="taiji", sword="jade", shoulder=False, belt="sash"),
+}
+
+
 # 몸통 단면 (z, 가로 반지름, 앞뒤 반지름, 앞뒤 중심)
 TORSO = [
     (0.90, 0.160, 0.120, 0.012),
@@ -175,6 +187,7 @@ def torso_point(x, z, off=0.012, back=False):
 
 # 도포 자락 단면 (z, 가로, 앞뒤, 중심)
 SKIRT = [
+    (0.14, 0.302, 0.282, -0.012),   # 발목까지 오는 긴 자락(무당) — 흔들림 줄은 0.33까지, 그 아래는 마지막 마디를 따른다
     (0.33, 0.285, 0.266, -0.012),
     (0.52, 0.262, 0.248, -0.013),
     (0.70, 0.240, 0.212, -0.005),
@@ -266,9 +279,13 @@ SLEEVE = [   # (x, 앞뒤 반지름, 팔 위로 반지름, 팔 아래로 반지�
 SLEEVE_DROP = 0.15
 
 
-def sleeve_ring(sx, x, cy, cz, grow=0.0, n=12):
-    """소매 고리: 점들, 점마다 늘어진 비율(0~1). 아랫부분이 늘어져 넓은 소매 자락이 된다."""
+def sleeve_ring(sx, x, cy, cz, grow=0.0, n=12, wide=1.0, dropk=1.0):
+    """소매 고리: 점들, 점마다 늘어진 비율(0~1). 아랫부분이 늘어져 넓은 소매 자락이 된다.
+    wide: 앞뒤·아래 반지름 배율(어깨 쪽은 덜), dropk: 늘어진 길이 배율."""
     ry, rt, rb, drop = lerp_table(SLEEVE, x)
+    t = min(1.0, max(0.0, (x - 0.2) / 0.4))
+    wk = 1.0 + (wide - 1.0) * (0.35 + 0.65 * t)
+    ry, rb, drop = ry * wk, rb * wk, drop * dropk
     pts, fr = [], []
     for k in range(n):
         ph = 2 * math.pi * k / n
@@ -276,7 +293,7 @@ def sleeve_ring(sx, x, cy, cz, grow=0.0, n=12):
         d = drop * (-sn) ** 1.5 if sn < 0 else 0.0
         rz = rt if sn >= 0 else rb
         pts.append(Vector((sx * (x + d * 0.15), cy + (ry + grow) * c, cz + (rz + grow) * sn - d)))
-        fr.append(d / SLEEVE_DROP)
+        fr.append(min(1.0, d / (SLEEVE_DROP * max(0.2, dropk))))
     return pts, fr
 
 
@@ -352,7 +369,7 @@ def chain_w(name, i, nbones, frac):
 
 
 # ---------------------------------------------------------------- 몸
-def build_head(B, arm, pal, hc):
+def build_head(B, arm, pal, hc, st):
     """머리 3판: 각진 타원 단면으로 깎은 얼굴(갸름한 턱, 평평한 얼굴 앞면), 아몬드 눈·각진 눈썹·콧날·입선,
     이마선이 있는 머리카락(뒷머리 끝은 뾰족한 가닥), 이마를 덮는 앞머리 가닥, 상투·끈·비녀, 머리띠."""
     trim, trim2, skin, hair = pal["trim"], pal["trim_dark"], pal["skin"], pal["hair"]
@@ -419,27 +436,129 @@ def build_head(B, arm, pal, hc):
             ring.append(head_point(hc, a, min(z, 0.146), hair_grow(a, z)) + Vector((0, 0, max(0.0, z - 0.146))))
         rings.append(ring)
     loft(B, "HairCap", rings, [HW] * len(rings), hair, cap1=True)
-    # 상투: 정수리의 둥근 머리 묶음 + 청회색 끈 + 금빛 비녀
-    B.sphere("Head", 0.046, hc + Vector((0, 0.03, 0.176)), hair, scale=(1, 1, 0.86))
-    B.segment("Head", 0.04, 0.035, trim, a=hc + Vector((0, 0.028, 0.144)), b=hc + Vector((0, 0.03, 0.161)), verts=10)
-    pin_a, pin_b = hc + Vector((-0.088, 0.037, 0.19)), hc + Vector((0.092, 0.024, 0.168))
-    B.segment("Head", 0.0055, 0.0045, pal["brass"], a=pin_a, b=pin_b, verts=6)
-    B.sphere("Head", 0.0095, pin_a, pal["brass"])
-    # 머리띠: 이마는 피부 위, 옆·뒤는 머리카락 위를 감는다. 앞이 낮고 뒤가 조금 높다
-    rings = []
-    for dz in (0.0, 0.03):
-        ring = []
-        for a in ha:
-            z = 0.058 + 0.03 * (1 - math.cos(math.radians(a))) / 2 + dz
-            g = (hair_grow(a, z) if z + 0.01 > hairline(a) else 0.0) + 0.004
-            ring.append(head_point(hc, a, z, g))
-        rings.append(ring)
-    loft(B, "Headband", rings, [HW, HW], trim, solid=0.006)
+    head = st["head"]
     knot = hc + Vector((0.024, 0.152, 0.1))
-    B.box("Head", (0.046, 0.028, 0.038), knot + Vector((0, 0.008, 0)), trim2)
+    if head == "ponytail":
+        # 화산: 뒤통수 높이 묶은 말총머리 (머리카락은 흔들림 줄 spr_bandA를 따른다). 묶은 자리에 붉은 끈
+        B.sphere("Head", 0.04, hc + Vector((0, 0.1, 0.125)), hair, scale=(1, 0.9, 0.9))
+        B.segment("Head", 0.032, 0.03, trim, a=hc + Vector((0, 0.128, 0.11)), b=hc + Vector((0, 0.148, 0.096)), verts=10)
+    elif head == "crown":
+        # 무당: 정수리 상투에 은빛 도관(위가 넓은 관)과 옥 비녀. 긴 머리는 등까지 (spr_bandA)
+        B.sphere("Head", 0.044, hc + Vector((0, 0.022, 0.17)), hair, scale=(1, 1, 0.86))
+        rings = []
+        for z, rx, ry in ((0.150, 0.036, 0.046), (0.19, 0.044, 0.052), (0.225, 0.05, 0.058)):
+            rings.append(ellipse(0, 0.022 + hc.y, hc.z + z, rx, ry, 8))
+        loft(B, "Crown", [[p + Vector((hc.x, 0, 0)) for p in r] for r in rings], [HW] * 3, pal["brass"], cap0=True, cap1=True)
+        B.box("Head", (0.016, 0.11, 0.05), hc + Vector((0, 0.022, 0.215)), pal["brass"])   # 관 가운데 등줄
+        pin_a, pin_b = hc + Vector((-0.085, 0.022, 0.19)), hc + Vector((0.09, 0.022, 0.19))
+        B.segment("Head", 0.0055, 0.0045, pal["jade"], a=pin_a, b=pin_b, verts=6)
+        B.sphere("Head", 0.011, pin_a, pal["jade"])
+    else:
+        # 상투: 정수리의 둥근 머리 묶음 + 끈 + 금빛 비녀 (삿갓 속)
+        B.sphere("Head", 0.046, hc + Vector((0, 0.03, 0.176)), hair, scale=(1, 1, 0.86))
+        B.segment("Head", 0.04, 0.035, trim, a=hc + Vector((0, 0.028, 0.144)), b=hc + Vector((0, 0.03, 0.161)), verts=10)
+    if head in ("hat", "band"):
+        # 머리띠: 이마는 피부 위, 옆·뒤는 머리카락 위를 감는다. 앞이 낮고 뒤가 조금 높다
+        rings = []
+        for dz in (0.0, 0.03):
+            ring = []
+            for a in ha:
+                z = 0.058 + 0.03 * (1 - math.cos(math.radians(a))) / 2 + dz
+                g = (hair_grow(a, z) if z + 0.01 > hairline(a) else 0.0) + 0.004
+                ring.append(head_point(hc, a, z, g))
+            rings.append(ring)
+        loft(B, "Headband", rings, [HW, HW], trim2, solid=0.006)
+        B.box("Head", (0.046, 0.028, 0.038), knot + Vector((0, 0.008, 0)), trim2)
+    if head == "hat":
+        # 종남: 넓은 삿갓 (대나무 결 고리 셋, 꼭지, 테두리 띠, 턱끈)
+        apex, brim_z, R = hc + Vector((0, 0.01, 0.27)), hc.z + 0.085, 0.31
+        rings = []
+        for t in (0.0, 0.18, 0.45, 0.75, 1.0):
+            r = R * t
+            z = apex.z + (brim_z - apex.z) * (t ** 0.85)
+            rings.append(ellipse(apex.x, apex.y, z, max(r, 0.004), max(r, 0.004) * 0.97, 20))
+        loft(B, "Hat", rings, [HW] * len(rings), pal["hat"], cap0=True, solid=0.012)
+        for t, mt in ((0.42, pal["hat_dark"]), (0.7, pal["hat_dark"])):
+            r = R * t
+            z = apex.z + (brim_z - apex.z) * (t ** 0.85) + 0.004
+            loft(B, f"HatRib{t}", [ellipse(apex.x, apex.y, z, r + 0.004, (r + 0.004) * 0.97, 20),
+                                    ellipse(apex.x, apex.y, z - 0.008, r + 0.012, (r + 0.012) * 0.97, 20)], [HW, HW], mt, solid=0.004)
+        loft(B, "HatRim", [ellipse(apex.x, apex.y, brim_z + 0.004, R + 0.002, (R + 0.002) * 0.97, 20),
+                           ellipse(apex.x, apex.y, brim_z - 0.012, R + 0.008, (R + 0.008) * 0.97, 20)], [HW, HW], pal["hat_dark"], solid=0.006)
+        B.sphere("Head", 0.018, apex + Vector((0, 0, 0.008)), pal["hat_dark"])
+        for sx in (1, -1):   # 턱끈: 삿갓 안쪽에서 귀 앞을 지나 턱 아래로
+            pts = [hc + Vector((sx * 0.1, -0.005, 0.07)), hc + Vector((sx * 0.106, -0.02, 0.0)),
+                   hc + Vector((sx * 0.084, -0.045, -0.075)), hc + Vector((sx * 0.03, -0.068, -0.118))]
+            strip(B, f"HatCord{sx}", pts, [0.008] * 4, 0.006, pal["hat_dark"], [HW] * 4, side=AY)
 
 
-def build_player(B, arm, pal):
+def emblem_poly(B, name, pts2d, zc, mat, off, back=True, solid=0.003):
+    """2D 무늬(가로 u, 세로 v, 미터)를 몸통 겉면(등 또는 가슴)에 붙인 판."""
+    pts, ws = [], []
+    for u, v in pts2d:
+        x = -u if back else u
+        p, _ = torso_point(x, zc + v, off, back=back)
+        pts.append(p)
+        ws.append(seg_w(zc + v, TORSO_KNOTS))
+    if not back:
+        pts.reverse()
+        ws.reverse()
+    mesh_part(B, name, pts, [tuple(range(len(pts)))], ws, [mat], solid=solid)
+
+
+def circle2d(cx, cy, r, n=10, a0=0.0, a1=360.0):
+    return [(cx + r * math.cos(math.radians(a0 + (a1 - a0) * k / n)), cy + r * math.sin(math.radians(a0 + (a1 - a0) * k / n)))
+            for k in range(n + (0 if a1 - a0 >= 360 else 1))]
+
+
+def build_emblem(B, pal, kind):
+    if kind == "plum":
+        # 매화: 꽃잎 다섯 장 + 꽃술. 등 한가운데 크게, 왼가슴에 작게
+        for where, zc, sc, back in (("Back", 1.28, 1.0, True), ("Chest", 1.33, 0.42, False)):
+            ox = 0.0 if back else 0.075
+            emblem_poly(B, f"Plum{where}Base", circle2d(ox, 0, 0.088 * sc, 14), zc, pal["trim_dark"], 0.013 + 0.002 * sc, back)
+            for k in range(5):
+                a = math.radians(90 + 72 * k)
+                emblem_poly(B, f"Plum{where}{k}", circle2d(ox + 0.04 * sc * math.cos(a), 0.04 * sc * math.sin(a), 0.031 * sc, 8),
+                            zc, pal["accent"], 0.017 + 0.002 * sc, back)
+            emblem_poly(B, f"Plum{where}Core", circle2d(ox, 0, 0.016 * sc, 8), zc, pal["brass"], 0.021 + 0.002 * sc, back)
+    elif kind == "taiji":
+        # 태극: 어두운 원판 위에 흰 반쪽(S자), 점 둘
+        r, zc = 0.085, 1.28
+        emblem_poly(B, "TaijiBase", circle2d(0, 0, r + 0.008, 18), zc, pal["trim_dark"], 0.013)
+        yang = circle2d(0, 0, r, 10, -90, 90) + circle2d(0, r / 2, r / 2, 8, 90, -90)[1:] + circle2d(0, -r / 2, r / 2, 8, 90, 270)[1:-1]
+        emblem_poly(B, "TaijiYang", yang, zc, pal["accent"], 0.017)
+        emblem_poly(B, "TaijiDotA", circle2d(0, r / 2, r * 0.13, 8), zc, pal["accent"], 0.019)
+        emblem_poly(B, "TaijiDotB", circle2d(0, -r / 2, r * 0.13, 8), zc, pal["trim_dark"], 0.021)
+
+
+def build_pauldrons(B, pal):
+    """종남: 가죽 어깨받이 (위쪽 반 바퀴를 덮고 바깥으로 벌어진 세 겹) + 황동 테두리."""
+    Hb = B.head
+    for s, sx in (("l", 1), ("r", -1)):
+        sh = Hb[f"upperarm_{s}"]
+        cy, cz = sh.y, sh.z + 0.004
+        for layer, (x0, x1, r0, r1) in enumerate(((0.09, 0.2, 0.098, 0.112), (0.15, 0.25, 0.104, 0.118), (0.21, 0.29, 0.106, 0.118))):
+            rings, wts = [], []
+            for x, r in ((x0, r0), ((x0 + x1) / 2, (r0 + r1) / 2 + 0.004), (x1, r1)):
+                ring = []
+                for k in range(11):
+                    ph = math.radians(-30 + 240 * k / 10)
+                    ring.append(Vector((sx * x, cy + r * math.cos(ph), cz + r * 1.05 * math.sin(ph))))
+                rings.append(ring)
+                w = {f"upperarm_{s}": 1.0} if x > 0.16 else {f"upperarm_{s}": 0.6, f"clavicle_{s}": 0.4}
+                wts.append(w)
+            loft(B, f"Pauldron{layer}_{s}", rings, wts, pal["leather"], closed=False, solid=0.012)
+            ring = []
+            for k in range(11):
+                ph = math.radians(-30 + 240 * k / 10)
+                ring.append(Vector((sx * (x1 + 0.004), cy + (r1 + 0.008) * math.cos(ph), cz + (r1 + 0.008) * 1.05 * math.sin(ph))))
+            ring2 = [Vector((p.x - sx * 0.016, p.y, p.z)) for p in ring]
+            loft(B, f"PauldronRim{layer}_{s}", [ring2, ring], [{f"upperarm_{s}": 1.0}] * 2, pal["brass"], closed=False, solid=0.006)
+
+
+def build_player(B, arm, pal, sect="Jongnam"):
+    st = STYLES[sect]
     H, T = B.head, B.tail
     robe, trim, trim2 = pal["robe"], pal["trim"], pal["trim_dark"]
     hc = head_center(arm)
@@ -480,7 +599,7 @@ def build_player(B, arm, pal):
     loft(B, "Torso", rings, wts, robe, cap1=True)
 
     # ── 목·머리 ──
-    build_head(B, arm, pal, hc)
+    build_head(B, arm, pal, hc, st)
 
     # ── 흔들림 띠: 머리띠 끈, 옆머리 ──
     for name, parent, pts in spring_chains(arm):
@@ -496,8 +615,16 @@ def build_player(B, arm, pal):
         cws.append({f"{name}_{nb}": 1.0})
         m = len(cpts)
         if name.startswith("spr_band"):
-            widths = [0.036 - 0.008 * k / (m - 1) for k in range(m)]
-            strip(B, name, cpts, widths, 0.008, trim, cws, side=AX)
+            main = name == "spr_bandA"
+            if st["head"] == "ponytail" and main:      # 말총머리: 묶은 자리에서 굵게 시작해 끝이 가늘다
+                widths = [0.07 - 0.05 * (k / (m - 1)) ** 1.3 for k in range(m)]
+                strip(B, name, cpts, widths, 0.034, pal["hair"], cws, side=AX)
+            elif st["head"] == "crown" and main:       # 등까지 내려오는 긴 머리: 넓게
+                widths = [0.16 - 0.06 * k / (m - 1) for k in range(m)]
+                strip(B, name, cpts, widths, 0.024, pal["hair"], cws, side=AX)
+            else:                                       # 댕기·관끈·머리띠 끈
+                widths = [0.036 - 0.008 * k / (m - 1) for k in range(m)]
+                strip(B, name, cpts, widths, 0.008, trim if st["head"] != "hat" else trim2, cws, side=AX)
         else:
             # 옆머리: 가르마 옆에서 머리 위를 쓸어 넘겨(머리에 고정) 머리띠 위를 지나 관자놀이에서 늘어진다(흔들림 뼈)
             sx = 1 if name.endswith("l") else -1
@@ -546,13 +673,30 @@ def build_player(B, arm, pal):
             ring = [Vector((p.x, p.y, p.z + tilt * p.x / rx)) for p in ring]
             rings.append(ring)
             wts.append(seg_w(z, TORSO_KNOTS))
-        loft(B, f"Sash{k}", rings, wts, trim if k != 1 else trim2)
-    collar("SashCross", [(-0.11, 1.03), (-0.04, 1.07), (0.03, 1.11), (0.1, 1.145)], 0.045, trim, 0.027)
+        if st["belt"] == "leather":
+            loft(B, f"Sash{k}", rings, wts, pal["leather"] if k != 1 else pal["leather_dark"])
+        else:
+            loft(B, f"Sash{k}", rings, wts, trim if k != 1 else trim2)
+    if st["belt"] == "leather":
+        # 가죽띠 앞 쇠 장식판과 옆 고리
+        p, nrm = torso_point(0.0, 1.085, 0.03)
+        B.box("pelvis", (0.11, 0.02, 0.075), p, pal["brass"])
+        for x in (0.12, -0.12):
+            p, nrm = torso_point(x, 1.085, 0.03)
+            B.box("pelvis", (0.03, 0.03, 0.05), p, pal["brass"], rot=(0, 0, math.atan2(nrm.x, -nrm.y)))
+    else:
+        collar("SashCross", [(-0.11, 1.03), (-0.04, 1.07), (0.03, 1.11), (0.1, 1.145)], 0.045, trim, 0.027)
+        # 허리에서 늘어진 띠 끝 두 가닥 (왼옆)
+        for k2, (x, ln) in enumerate(((0.14, 0.26), (0.165, 0.2))):
+            top, _ = torso_point(x, 1.06, 0.03)
+            strip(B, f"SashTail{k2}", [top, top + Vector((0.01, -0.01, -ln * 0.5)), top + Vector((0.016, -0.004, -ln))],
+                  [0.045, 0.043, 0.04], 0.008, trim2 if k2 else trim, [{"pelvis": 1.0}] * 3, side=AX)
 
     # ── 도포 자락: 허리띠 아래에서 정강이까지, 앞에서 왼섶이 오른섶을 덮는다. 흔들림 뼈 12줄에 실린다 ──
     #    양옆이 허리띠 아래까지 트여 있다(옆트임): 앞자락 두 쪽과 뒷자락이 따로 펄럭여, 무릎을 높이 들어도
     #    앞자락만 무릎을 타고 넘고 뒷자락은 뒤로 흐른다. 트임 가장자리도 앞섶처럼 청회색 단을 두른다.
-    rows = [1.04, 0.97, 0.9, 0.8, 0.72, 0.645, 0.57, 0.49, 0.41, 0.385, 0.33]
+    hem = st["hem"]
+    rows = [z for z in (1.04, 0.97, 0.9, 0.8, 0.72, 0.645, 0.57, 0.49, 0.41, 0.33, 0.25) if z > hem + 0.06] + [hem + 0.05, hem]
     ncol = 41
     thetas = [20 - 10 * j for j in range(ncol)]             # 오른섶 끝(+20°)에서 시작해 오른쪽·뒤·왼쪽을 돌아 왼섶 끝(-20°)까지
     last = len(SKIRT_CHAINS) - 1
@@ -643,13 +787,13 @@ def build_player(B, arm, pal):
 
         rings, wts = [], []
         for x in (0.11, 0.16, 0.23, 0.32, 0.42, 0.47, 0.52, 0.565, 0.605):
-            pts, fr = sleeve_ring(sx, x, cy, cz)
+            pts, fr = sleeve_ring(sx, x, cy, cz, wide=st["sleeve"], dropk=st["drop"])
             rings.append(pts)
             wts.append([sleeve_w(x, f) for f in fr])
         loft(B, f"Sleeve_{s}", rings, wts, robe, solid=0.006)
         rings, wts = [], []
         for x in (0.586, 0.618):
-            pts, fr = sleeve_ring(sx, x, cy, cz, grow=0.005)
+            pts, fr = sleeve_ring(sx, x, cy, cz, grow=0.005, wide=st["sleeve"], dropk=st["drop"])
             rings.append(pts)
             wts.append([sleeve_w(min(x, 0.605), f) for f in fr])
         loft(B, f"Cuff_{s}", rings, wts, trim, solid=0.004)
@@ -670,24 +814,53 @@ def build_player(B, arm, pal):
         B.box(f"hand_{s}", (0.04, 0.026, 0.022), Vector((sx * 0.8, hand.y - 0.045, hand.z + 0.018)), pal["skin"],
               rot=(0, 0, math.radians(sx * 20)))  # 엄지
 
-    # ── 검: 기준 그림의 직검 (금빛 코등이, 감은 갈색 손잡이, 금빛 자루끝) ──
+    # ── 문파 표시: 등 무늬, 어깨받이 ──
+    if st["emblem"]:
+        build_emblem(B, pal, st["emblem"])
+    if st["shoulder"]:
+        build_pauldrons(B, pal)
+
+    # ── 검: 문파마다 다르다. 칼날 길이(밑동 -0.13 ~ 끝 -0.955)는 같게 둔다 (게임의 검 궤적 표시와 맞춤) ──
+    build_sword(B, pal, st["sword"])
+
+
+def build_sword(B, pal, kind):
+    H, T = B.head, B.tail
     hand = H["hand_r"].lerp(T["hand_r"], 0.45)
     Yd = Vector((0, 1, 0))
     brass, steel = pal["brass"], pal["steel"]
-    B.segment("hand_r", 0.021, 0.021, pal["grip"], a=hand + Yd * -0.075, b=hand + Yd * 0.205, verts=8)
+    grip_r = 0.024 if kind == "broad" else 0.021
+    B.segment("hand_r", grip_r, grip_r, pal["grip"], a=hand + Yd * -0.075, b=hand + Yd * 0.205, verts=8)
     for k in range(6):
         y = -0.055 + k * 0.045
-        B.segment("hand_r", 0.0235, 0.0235, pal["grip_wrap"], a=hand + Yd * y, b=hand + Yd * (y + 0.016), verts=8)
+        B.segment("hand_r", grip_r + 0.0025, grip_r + 0.0025, pal["grip_wrap"], a=hand + Yd * y, b=hand + Yd * (y + 0.016), verts=8)
     B.segment("hand_r", 0.026, 0.03, brass, a=hand + Yd * 0.2, b=hand + Yd * 0.235, verts=8)
-    B.sphere("hand_r", 0.022, hand + Yd * 0.245, brass, scale=(1, 0.8, 1))
+    pom = hand + Yd * 0.245
+    if kind == "broad":
+        # 종남 대검: 쇠고리 자루끝, 두툼한 일자 코등이, 폭 넓은 칼날
+        B.segment("hand_r", 0.04, 0.04, brass, a=pom + Yd * 0.0, b=pom + Yd * 0.012, verts=12)
+        B.box("hand_r", (0.17, 0.05, 0.05), hand + Yd * -0.095, brass)
+        B.box("hand_r", (0.19, 0.03, 0.03), hand + Yd * -0.118, pal["leather_dark"])
+        B.segment("hand_r", 0.05, 0.048, steel, a=hand + Yd * -0.13, b=hand + Yd * -0.83, verts=4, scale_xy=(1, 0.2))
+        B.segment("hand_r", 0.048, 0.001, steel, a=hand + Yd * -0.83, b=hand + Yd * -0.955, verts=4, scale_xy=(1, 0.2))
+        B.segment("hand_r", 0.012, 0.012, pal["leather_dark"], a=hand + Yd * -0.14, b=hand + Yd * -0.78, verts=4, scale_xy=(1, 0.75))  # 피홈
+        return
+    B.sphere("hand_r", 0.022, pom, brass, scale=(1, 0.8, 1))
+    guard = pal["jade"] if kind == "jade" else brass
     g = hand + Yd * -0.092
-    B.box("hand_r", (0.056, 0.042, 0.05), g, brass)
+    B.box("hand_r", (0.056, 0.042, 0.05), g, guard)
     for side in (1, -1):  # 칼끝 쪽으로 휜 날개 (-각도 = 바깥 끝이 칼끝 -Y 쪽)
-        B.box("hand_r", (0.066, 0.028, 0.036), g + Vector((side * 0.05, -0.012, 0)), brass, rot=(0, 0, math.radians(-24 * side)))
-        B.box("hand_r", (0.016, 0.032, 0.04), g + Vector((side * 0.079, -0.026, 0)), brass, rot=(0, 0, math.radians(-24 * side)))
-    B.segment("hand_r", 0.03, 0.026, brass, a=hand + Yd * -0.112, b=hand + Yd * -0.13, verts=4, scale_xy=(1, 0.45))
-    B.segment("hand_r", 0.026, 0.021, steel, a=hand + Yd * -0.13, b=hand + Yd * -0.86, verts=4, scale_xy=(1, 0.24))
-    B.segment("hand_r", 0.021, 0.0006, steel, a=hand + Yd * -0.86, b=hand + Yd * -0.955, verts=4, scale_xy=(1, 0.24))
+        B.box("hand_r", (0.066, 0.028, 0.036), g + Vector((side * 0.05, -0.012, 0)), guard, rot=(0, 0, math.radians(-24 * side)))
+        B.box("hand_r", (0.016, 0.032, 0.04), g + Vector((side * 0.079, -0.026, 0)), guard, rot=(0, 0, math.radians(-24 * side)))
+    B.segment("hand_r", 0.03, 0.026, guard, a=hand + Yd * -0.112, b=hand + Yd * -0.13, verts=4, scale_xy=(1, 0.45))
+    w = 0.023 if kind == "plum" else 0.026
+    B.segment("hand_r", w, w * 0.8, steel, a=hand + Yd * -0.13, b=hand + Yd * -0.86, verts=4, scale_xy=(1, 0.24))
+    B.segment("hand_r", w * 0.8, 0.0006, steel, a=hand + Yd * -0.86, b=hand + Yd * -0.955, verts=4, scale_xy=(1, 0.24))
+    # 자루끝 술: 화산은 매화빛, 무당은 노란 술
+    tassel = pal["accent"] if kind == "plum" else pal["tassel"]
+    B.box("hand_r", (0.007, 0.007, 0.06), pom + Vector((0, 0.012, -0.04)), tassel)
+    B.sphere("hand_r", 0.012, pom + Vector((0, 0.012, -0.075)), pal["jade"] if kind == "jade" else pal["accent"])
+    B.segment("hand_r", 0.006, 0.024, tassel, a=pom + Vector((0, 0.012, -0.085)), b=pom + Vector((0, 0.014, -0.21)), verts=6)
 
 
 # ---------------------------------------------------------------- 경공 도약

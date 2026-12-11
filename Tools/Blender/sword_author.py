@@ -44,7 +44,7 @@ def P_(x, y, z, tx, ty, tz):
 GUARD = P_(-0.20, -0.30, 1.06, 0.12, -0.78, 0.62)          # 기본 자세: 칼을 앞으로, 칼끝은 위로
 HIGH_R = P_(-0.32, 0.12, 1.86, 0.30, 0.60, 0.74)           # 오른 어깨 위로 높이 감아 든 칼 (칼끝은 머리 뒤 왼쪽)
 HIT_DOWN = P_(-0.06, -0.44, 1.30, 0.35, -0.90, -0.25)      # 사선 내려베기 판정: 팔을 앞으로 뻗음
-LOW_L = P_(0.14, -0.22, 1.08, 0.60, 0.20, -0.77)           # 왼 허리 아래로 베어 내림
+LOW_L = P_(0.14, -0.24, 1.08, 0.58, -0.36, -0.73)          # 왼 허리 아래로 베어 내림: 칼끝은 앞아래를 겨눈 채 (늘어뜨리지 않는다)
 LOW_L2 = P_(0.16, -0.12, 1.06, 0.45, 0.62, -0.64)          # 왼쪽 아래로 감아 낮춘 칼 (올려베기 준비)
 HIT_UP = P_(-0.10, -0.46, 1.36, -0.30, -0.90, 0.32)        # 올려베기 판정
 HIGH_R_END = P_(-0.42, -0.16, 1.74, -0.50, -0.20, 0.84)    # 오른쪽 위로 베어 올림
@@ -379,6 +379,12 @@ def finalize(att):
         att.grip = [(0.0, 1.0), (att.length, 1.0), (end - 0.05, 0.0)]
 
 
+# 몸을 더 크게 쓴다: 칼은 팔이 아니라 허리로 벤다 (참고: 무게는 허리·발에서 나오고, 허리가 먼저 돌고 가슴·팔·칼이 뒤따른다)
+YAW_GAIN, LEAN_GAIN = 1.3, 1.15
+HIP_LEAD, HIP_SHARE = 0.05, 0.5
+OFF_COUNTER = (0.35, 0.3)   # 왼손이 칼 쥔 손과 반대로 움직이는 정도 (좌우, 앞뒤): 균형을 잡는다
+
+
 def bake_attack(arm, att):
     finalize(att)
     A = _author(arm, att.name)
@@ -387,10 +393,14 @@ def bake_attack(arm, att):
     for f in range(1, n + 1):
         t = (f - 1) / FPS
         palm, tip = att.hand(t)
-        body = dict(yaw=att.value("yaw", t), lean=att.value("lean", t), side=att.value("side", t), drop=att.value("drop", t),
-                    sx=att.value("sx", t), sy=att.value("sy", t),
-                    hip_yaw=att.value("yaw", t + 0.035) * 0.4)    # 허리가 가슴보다 조금 먼저 돈다
+        body = dict(yaw=att.value("yaw", t) * YAW_GAIN, lean=att.value("lean", t) * LEAN_GAIN, side=att.value("side", t),
+                    drop=att.value("drop", t), sx=att.value("sx", t), sy=att.value("sy", t),
+                    hip_yaw=att.value("yaw", t + HIP_LEAD) * YAW_GAIN * HIP_SHARE)    # 허리가 가슴보다 먼저 돈다
         off = curve(att.off, t) if att.off else OFF_FRONT
+        if not att.two:
+            # 검결지 손은 칼 쥔 손과 반대쪽으로 움직여 몸의 균형을 잡는다 (칼이 오른쪽으로 가면 왼손은 왼쪽으로)
+            d = palm - GUARD["palm"]
+            off = off + V(-d.x * OFF_COUNTER[0], -d.y * OFF_COUNTER[1], 0.0)
         grip = min(1.0, max(0.0, curve(att.grip, t))) if att.grip else 0.0
         elbow = curve(att.elbow, t) if att.elbow else ELB_DOWN
         pose_key(A, f, palm, tip, elbow, body, off, grip, feet_at(att, t))

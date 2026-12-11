@@ -19,6 +19,8 @@ namespace Murim.Combat
         public Experience experience;
         public PlayerVisual visual;
         public Material fxMaterial;
+        [Tooltip("빛을 더하는 재질 (검 궤적·초승달 검기). 없으면 fxMaterial")] public Material glowMaterial;
+        Material Glow => glowMaterial != null ? glowMaterial : fxMaterial;
         public Material bladeMaterial;
 
         public readonly int[] Levels = new int[SkillBook.All.Length];
@@ -170,7 +172,7 @@ namespace Murim.Combat
             trail = GetComponent<SwordTrail>();
             if (trail == null) trail = gameObject.AddComponent<SwordTrail>();
             trail.combat = this;
-            trail.material = fxMaterial;
+            trail.material = Glow;
         }
 
         SwordTrail trail;
@@ -376,7 +378,7 @@ namespace Murim.Combat
                     HitFeel.Finisher(heavy ? 0.26f : 0.18f, heavy ? 0.22f : 0.32f, heavy ? 0.55f : 0.35f);
                 }
             }
-            SlashEffect.Spawn(Chest + Vector3.up * (k * 0.15f), swingDir, range, arc, PathColor, fxMaterial, cur.spin ? 0.24f : 0.16f);
+            SlashEffect.Spawn(Chest + Vector3.up * (k * 0.15f), swingDir, range, arc, PathColor, Glow, cur.spin ? 0.24f : 0.16f);
 
             // 매화낙영: 맞은 적을 확률로 한 번 더
             int petal = Level(SkillId.HwasanPetal);
@@ -385,7 +387,7 @@ namespace Murim.Combat
                     if (e.Alive && rng.NextDouble() < 0.15 * petal)
                     {
                         e.TakeDamage(dmg * 0.6f * Power, e.Position - transform.position, 1f);
-                        SlashEffect.Spawn(e.Position + Vector3.up, swingDir, 1.1f, 70f, PetalColor, fxMaterial, 0.14f);
+                        SlashEffect.Spawn(e.Position + Vector3.up, swingDir, 1.1f, 70f, PetalColor, Glow, 0.14f);
                     }
 
             if (k > 0) return; // 이하 한 번 휘두를 때 한 번만
@@ -411,7 +413,7 @@ namespace Murim.Combat
             {
                 float r = range * 1.3f;
                 HitArc(transform.position, swingDir, r, 360f, Damage * 0.4f * (1f + 0.2f * (flowLv - 1)), 2f, null);
-                SlashEffect.Spawn(transform.position + Vector3.up * 0.3f, swingDir, r, 360f, PathColor, fxMaterial, 0.28f);
+                SlashEffect.Spawn(transform.position + Vector3.up * 0.3f, swingDir, r, 360f, PathColor, Glow, 0.28f);
             }
         }
 
@@ -420,7 +422,7 @@ namespace Murim.Combat
             int n = HitArc(at, transform.forward, radius, 360f, damage, knockback, null);
             if (n > 0) HitFeel.Impact(transform.forward, 1.5f, n);
             HitFeel.Shake(0.35f, Vector3.down * 0.12f); // 땅이 울린다
-            SlashEffect.Spawn(at + Vector3.up * 0.25f, transform.forward, radius, 360f, PathColor, fxMaterial, 0.32f);
+            SlashEffect.Spawn(at + Vector3.up * 0.25f, transform.forward, radius, 360f, PathColor, Glow, 0.32f);
             LastPlungeHits = n;
         }
 
@@ -464,7 +466,7 @@ namespace Murim.Combat
             }
             if (!info.enhanced || Level(SkillId.FallingFlower) <= 0) return;
             LastBurstHits = HitArc(info.position, transform.forward, BurstRadius, 360f, BurstDamage, BurstKnockback, null);
-            SlashEffect.Spawn(info.position + Vector3.up * 0.4f, transform.forward, BurstRadius, 360f, BurstColor, fxMaterial, 0.3f);
+            SlashEffect.Spawn(info.position + Vector3.up * 0.4f, transform.forward, BurstRadius, 360f, BurstColor, Glow, 0.3f);
             BurstCount++;
             Swung?.Invoke(Path == SwordPath.Jongnam ? "Atk_J3" : "Atk_B3", 0.35f, 0.05f);
         }
@@ -478,7 +480,7 @@ namespace Murim.Combat
             float width = 1.4f + 0.2f * (lv - 1);
             float dmg = Damage * (1.1f + 0.5f * (lv - 1));
             if (SegmentHit(lastPos, transform.position, width, dmg, dashHits) > 0 && Time.frameCount % 3 == 0)
-                SlashEffect.Spawn(Chest, transform.position - lastPos, width * 1.4f, 70f, PathColor, fxMaterial, 0.15f);
+                SlashEffect.Spawn(Chest, transform.position - lastPos, width * 1.4f, 70f, PathColor, Glow, 0.15f);
         }
 
         int SegmentHit(Vector3 a, Vector3 b, float width, float dmg, HashSet<Enemy> done)
