@@ -69,9 +69,9 @@ public static class CharacterAnimationSetup
         }
         else
         {
-            // 걷기 (W): 칼을 낮게 든 걷기, 발이 땅에 멈춰 있는 속도 1.6 m/s (anim_author.py make_walk = MovementSettings.walkSpeed)
+            // 걷기 (W): 칼을 낮게 든 걷기, 발이 땅에 멈춰 있는 속도 2.6 m/s (anim_author.py make_walk = MovementSettings.walkSpeed)
             var walk = C("Sword_Walk_Loop") ?? C("Walk_Loop");
-            tree.AddChild(walk, 1.6f);
+            tree.AddChild(walk, 2.6f);
             tree.AddChild(C("Jog_Fwd_Loop"), 5.5f);
             // 전력질주 (Shift): 10.5 m/s
             tree.AddChild(C("Sprint_Loop"), 10.5f);

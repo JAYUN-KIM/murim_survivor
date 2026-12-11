@@ -456,12 +456,12 @@ def make_wall_run(arm):
 
 # 걷기 수치 (게임 MovementSettings.walkSpeed와 맞출 것). 이 뼈대는 다리가 짧아(엉덩이→발목 0.83 m)
 # 자연스러운 보폭이 작다: 두 걸음 25프레임(0.83초)에 1.6 m/s면 무릎을 다 펴는 곳까지 쓴다.
-WALK_CYCLE = 25
-WALK_SPEED = 1.6
+WALK_CYCLE = 18       # 0.6초에 두 걸음 (빠른 걸음)
+WALK_SPEED = 2.6
 WALK_STANCE = 0.62      # 한 발이 땅에 붙어 있는 비율
 WALK_HEEL, WALK_TOE = 15.0, 35.0   # 뒤꿈치 닿을 때 발끝 드는 각, 앞꿈치로 찰 때 뒤꿈치 드는 각
-WALK_HEEL0 = -0.27      # 뒤꿈치가 닿는 자리 (엉덩이 앞, 뼈대 y)
-WALK_DROP = 0.05        # 골반을 낮추는 높이 (무릎에 여유)
+WALK_HEEL0 = -0.36      # 뒤꿈치가 닿는 자리 (엉덩이 앞, 뼈대 y)
+WALK_DROP = 0.09        # 골반을 낮추는 높이 (무릎에 여유)
 # 발 모양 (발목 기준): 뒤꿈치 바닥, 앞꿈치(볼) 바닥
 HEEL = Vector((0, 0.05, -0.104))
 BALL = Vector((0, -0.149, -0.089))
@@ -495,7 +495,7 @@ def _walk_foot(u, x):
     k = (u - s) / (1 - s)
     e = k * k * (3 - 2 * k)
     a = a0.lerp(a1, e)
-    a.z += 0.10 * math.sin(math.pi * min(1.0, k * 1.1))
+    a.z += 0.12 * math.sin(math.pi * min(1.0, k * 1.1))
     th = th0 + (th1 - th0) * e - 12 * math.sin(math.pi * k)    # 지나가는 동안 발끝을 살짝 든다
     return a, th
 
@@ -523,9 +523,9 @@ def make_walk(arm):
         palm = Vector((-0.27, -0.10 - 0.05 * c, 0.86 + bob + 0.01 * c))
         A.key(f, (sway, 0.0, bob), [
             ("pelvis", AZ, -5 * c), ("pelvis", AY, 2.5 * mid),
-            ("spine_01", AX, 4), ("spine_02", AZ, 7 * c), ("spine_03", AZ, 3 * c),
+            ("spine_01", AX, 7), ("spine_02", AZ, 8 * c), ("spine_03", AZ, 3 * c),
             ("neck_01", AZ, -6 * c), ("neck_01", AX, -3),
-            ("upperarm_l", AY, 72), ("upperarm_l", AZ, 16 * c), ("lowerarm_l", AX, -14 - 8 * max(0.0, -c)),
+            ("upperarm_l", AY, 72), ("upperarm_l", AZ, 24 * c), ("lowerarm_l", AX, -14 - 8 * max(0.0, -c)),
             ("upperarm_r", AY, -60)], feet,
             hands={"r": {"palm": palm, "point": Vector((0.12, -0.75, -0.65)), "bend": Vector((-0.6, 0.5, -0.4))}})
     return A.bake()

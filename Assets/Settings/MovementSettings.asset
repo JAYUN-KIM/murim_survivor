@@ -12,6 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 059870bbe98ffdb40a7e29b5e0800c56, type: 3}
   m_Name: MovementSettings
   m_EditorClassIdentifier: Assembly-CSharp::Murim.Movement.MovementSettings
+  walkSpeed: 2.6
   runSpeed: 10.5
   groundAcceleration: 40
   groundDeceleration: 60

@@ -10,7 +10,7 @@ namespace Murim.Movement
     public class MovementSettings : ScriptableObject
     {
         [Header("걷기·전력질주")]
-        [Tooltip("방향키만 누르고 걷는 속도 (m/s). Blender로 만든 걷기 동작(Sword_Walk_Loop)의 발 속도와 같게")] public float walkSpeed = 1.6f;
+        [Tooltip("방향키만 누르고 걷는 속도 (m/s). Blender로 만든 걷기 동작(Sword_Walk_Loop)의 발 속도와 같게")] public float walkSpeed = 2.6f;
         [Tooltip("Shift를 누른 전력질주 최고 속도 (m/s)")] public float runSpeed = 10.5f;
         [Tooltip("입력이 있을 때 가속 (m/s²)")] public float groundAcceleration = 40f;
         [Tooltip("입력이 없을 때 감속 (m/s²)")] public float groundDeceleration = 60f;
