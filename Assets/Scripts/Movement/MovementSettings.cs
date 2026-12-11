@@ -9,21 +9,24 @@ namespace Murim.Movement
     [CreateAssetMenu(menuName = "Murim/Movement Settings", fileName = "MovementSettings")]
     public class MovementSettings : ScriptableObject
     {
-        [Header("달리기")]
-        [Tooltip("지상 최고 속도 (m/s)")] public float runSpeed = 9f;
-        [Tooltip("입력이 있을 때 가속 (m/s²)")] public float groundAcceleration = 70f;
+        [Header("걷기·전력질주")]
+        [Tooltip("방향키만 누르고 걷는 속도 (m/s). Blender로 만든 걷기 동작(Sword_Walk_Loop)의 발 속도와 같게")] public float walkSpeed = 1.6f;
+        [Tooltip("Shift를 누른 전력질주 최고 속도 (m/s)")] public float runSpeed = 10.5f;
+        [Tooltip("입력이 있을 때 가속 (m/s²)")] public float groundAcceleration = 40f;
         [Tooltip("입력이 없을 때 감속 (m/s²)")] public float groundDeceleration = 60f;
         [Tooltip("몸 돌리는 속도 (도/초)")] public float turnSpeed = 900f;
 
         [Header("점프·중력")]
-        [Tooltip("점프 최고 높이 (m)")] public float jumpHeight = 1.6f;
-        [Tooltip("땅에서 점프할 때 웅크리는 준비 시간 (초). 이 동안 경공 도약 준비 동작이 나오고 끝나면 박차 오른다. 0이면 바로 뜀")] public float jumpSquatTime = 0.2f;
-        [Tooltip("달리면서 점프할 때의 준비 시간 (초). 흐름이 끊기지 않게 조금 짧게")] public float jumpSquatTimeRunning = 0.1f;
-        [Tooltip("경공 도약(웅크렸다 박차는 점프) 최고 높이 (m). 착지 순간 바로 뛰는 연속 도약은 jumpHeight")] public float qinggongJumpHeight = 2.4f;
+        [Tooltip("스페이스 점프 최고 높이 (m). 앞뒤로 밀지 않고 위로만 (달리던 속도는 그대로)")] public float jumpHeight = 1.6f;
+        [Tooltip("공중에서 한 번 더 뛰는 높이 (m). 앞으로 한 바퀴 덤블링하며 위로만 오른다")] public float doubleJumpHeight = 2.0f;
+        [Tooltip("착지 전까지 더블 점프 횟수")] public int doubleJumpCount = 1;
+        [Tooltip("Ctrl+스페이스 경공 도약의 준비 동작 시간 (초)")] public float jumpSquatTime = 0.07f;
+        [Tooltip("Ctrl+스페이스 경공 도약 최고 높이 (m). 주인공 키(1.8m)의 7배쯤")] public float qinggongJumpHeight = 13f;
         [Tooltip("경공 도약 꼭대기 근처(수직 속도가 ±qinggongApexSpeed 안)의 중력 배율. 작을수록 잠깐 떠 머문다")] public float qinggongApexGravity = 0.45f;
         [Tooltip("경공 도약에서 꼭대기로 보는 수직 속도 폭 (m/s)")] public float qinggongApexSpeed = 2f;
-        [Tooltip("경공 도약 뒤 내려올 때 중력 배율 (작을수록 천천히)")] public float qinggongFallGravity = 0.35f;
-        [Tooltip("경공 도약 뒤 내려올 때 최대 낙하 속도 (m/s)")] public float qinggongMaxFallSpeed = 5.5f;
+        [Tooltip("내려오기 시작할 때 발밑 땅이 이 높이(m) 이상이면 천천히 내려온다 (주인공 키의 4배). 더 낮으면 그냥 떨어진다")] public float glideMinHeight = 7.2f;
+        [Tooltip("천천히 내려올 때 중력 배율")] public float glideGravity = 0.4f;
+        [Tooltip("천천히 내려올 때 최대 낙하 속도 (m/s)")] public float glideMaxFallSpeed = 9f;
         [Tooltip("기본 중력 (m/s²)")] public float gravity = 30f;
         [Tooltip("떨어질 때 중력 배율. 높을수록 착지가 빠르고 묵직하다")] public float fallGravityMultiplier = 1.6f;
         [Tooltip("점프 키를 일찍 떼면 곱해지는 중력 배율 (짧은 점프)")] public float jumpCutMultiplier = 2.5f;
@@ -44,15 +47,15 @@ namespace Murim.Movement
         [Tooltip("지상에서도 대시 허용")] public bool allowGroundDash = false;
 
         [Header("벽타기")]
-        [Tooltip("땅에서 벽 쪽으로 달리기만 해도 자동으로 타기 시작")] public bool autoClimbFromGround = true;
+        [Tooltip("땅에서 벽 쪽으로 전력질주하면 자동으로 타기 시작 (걸어서 닿으면 멈춘다. 점프하면 붙는다)")] public bool autoClimbFromGround = true;
         [Tooltip("땅에서 벽에 닿은 뒤 타기 시작까지 걸리는 시간 (초). 낮을수록 즉각적")] public float groundClimbDelay = 0.06f;
         [Tooltip("몸 표면에서 벽을 감지하는 거리 (m). 클수록 벽에 잘 붙는다")] public float wallCheckDistance = 0.45f;
         [Tooltip("입력이 벽을 얼마나 정면으로 향해야 붙는지 (0=옆으로 비스듬히도 OK, 1=정면만)")] [Range(0f, 1f)] public float climbEnterDot = 0.5f;
-        [Tooltip("벽을 오르는 처음 속도 (m/s)")] public float climbSpeed = 7f;
-        [Tooltip("오르기 끝무렵 속도 비율 (처음 속도 대비)")] [Range(0f, 1f)] public float climbEndSpeedRatio = 0.45f;
-        [Tooltip("한 벽에서 위로 오를 수 있는 시간 (초). 지나면 미끄러져 내려온다")] public float climbMaxTime = 0.75f;
-        [Tooltip("벽에서 미끄러지는 속도 (m/s)")] public float wallSlideSpeed = 2.5f;
-        [Tooltip("벽에 붙은 채 좌우 이동 속도 (m/s)")] public float climbLateralSpeed = 2f;
+        [Tooltip("W로 벽을 오르는 속도 (m/s). 높이 제한 없음")] public float climbSpeed = 6f;
+        [Tooltip("S로 벽을 내려가는 속도 (m/s)")] public float climbDownSpeed = 4f;
+        [Tooltip("벽에서 오르내리는 속도가 바뀌는 빠르기 (m/s²). 낮을수록 부드럽다")] public float climbAcceleration = 22f;
+        [Tooltip("벽에 붙을 때 몸을 벽 쪽으로 돌리는 속도 (도/초)")] public float climbTurnSpeed = 540f;
+        [Tooltip("벽에 붙은 채 좌우 이동 속도 (m/s)")] public float climbLateralSpeed = 2.5f;
         [Tooltip("벽에서 떨어진 뒤 다시 붙을 수 있을 때까지 (초)")] public float regrabDelay = 0.25f;
 
         [Header("턱 넘기·담 뛰어넘기")]

@@ -25,7 +25,7 @@ namespace Murim.DebugTools
         public GameFlow flow;
 
         MoveInputFrame frame;
-        bool pendingJump, pendingDash;
+        bool pendingJump, pendingDash, pendingQinggong;
         // 다시 시작(씬 재로드)을 넘어 점검을 이어가기 위해 static
         static readonly StringBuilder report = new StringBuilder();
         static int fails;
@@ -51,7 +51,15 @@ namespace Murim.DebugTools
             for (int i = 0; i < count; i++)
             {
                 yield return new WaitForEndOfFrame();
-                ScreenCapture.CaptureScreenshot(Path.Combine(dir, $"{name}_{i:00}.png"));
+                // PNG 압축은 다른 스레드에서: 화면에서 바로 압축하면 건물 텍스처가 들어간 뒤로 한 장에 수십 ms가 걸려
+                // 프레임이 떨어지고, 그 사이에 재는 이동 점검(벽 달려 오르기 발바닥 등)이 어긋났다
+                var tex = ScreenCapture.CaptureScreenshotAsTexture();
+                byte[] raw = tex.GetRawTextureData();
+                var fmt = tex.graphicsFormat;
+                uint w = (uint)tex.width, h = (uint)tex.height;
+                Destroy(tex);
+                string file = Path.Combine(dir, $"{name}_{i:00}.png");
+                System.Threading.Tasks.Task.Run(() => File.WriteAllBytes(file, ImageConversion.EncodeArrayToPNG(raw, fmt, w, h)));
                 yield return new WaitForSeconds(interval);
             }
         }
@@ -74,9 +82,11 @@ namespace Murim.DebugTools
                 var f = frame;
                 f.jumpPressed = pendingJump;
                 f.dashPressed = pendingDash;
-                pendingJump = pendingDash = false;
+                f.qinggongPressed = pendingQinggong;
+                pendingJump = pendingDash = pendingQinggong = false;
                 return f;
             };
+            frame.sprint = true;   // 점검은 대부분 Shift 전력질주로 (걷기는 따로 점검)
             if (hud != null) hud.AutoTestBlocks = true;
             cameraRig.InputBlocked = true;
             if (health != null) health.Invincible = true;
@@ -170,13 +180,13 @@ namespace Murim.DebugTools
 
             // C1) 좌클릭 한 번 → 1타로 앞의 마교도를 벤다. 아무것도 안 누르면 베지 않는다(자동 공격 없음)
             yield return Reset(90f);
-            int kills0 = spawner.Kills;
+            int kills0 = spawner.Kills, swing0 = combat.SwingCount; // 앞의 이동 시험(걷고 뛰며 베기)에서 휘두른 횟수는 빼고 센다
             SpawnAhead(2.2f);
             yield return new WaitForSeconds(0.8f);
-            Check("자동 공격 없음 (누르지 않으면 안 벰)", spawner.Kills == kills0 && combat.SwingCount == 0, $"kills={spawner.Kills - kills0} swings={combat.SwingCount}");
+            Check("자동 공격 없음 (누르지 않으면 안 벰)", spawner.Kills == kills0 && combat.SwingCount == swing0, $"kills={spawner.Kills - kills0} swings={combat.SwingCount - swing0}");
             Press();
             yield return WaitUntilOrTimeout(() => spawner.Kills > kills0, 1.5f);
-            Check("좌클릭 1타로 처치", spawner.Kills == kills0 + 1 && combat.SwingCount == 1, $"kills={spawner.Kills - kills0} swings={combat.SwingCount}");
+            Check("좌클릭 1타로 처치", spawner.Kills == kills0 + 1 && combat.SwingCount == swing0 + 1, $"kills={spawner.Kills - kills0} swings={combat.SwingCount - swing0}");
             yield return WaitUntilOrTimeout(() => experience.OrbCount == 0, 2f);
             Check("경험치 구슬 흡수", experience.Xp >= 1 || experience.Level > 1, $"xp={experience.Xp} lv={experience.Level}");
 
@@ -468,8 +478,48 @@ namespace Murim.DebugTools
             yield return Reset(90f);
             Move(0, 1);
             yield return new WaitForSeconds(0.8f);
-            Check("달리기 최고 속도", Mathf.Abs(motor.HorizontalSpeed - motor.settings.runSpeed) < 0.6f, $"{motor.HorizontalSpeed:0.0} m/s");
+            Check("Shift 전력질주 최고 속도", Mathf.Abs(motor.HorizontalSpeed - motor.settings.runSpeed) < 0.6f, $"{motor.HorizontalSpeed:0.0} m/s");
             yield return Shot("01_alley_run");
+            // W만 누르면 걷기: 걷는 속도로 줄고, 걷기 동작
+            frame.sprint = false;
+            yield return new WaitForSeconds(1.0f);
+            float walkV = motor.HorizontalSpeed;
+            Check("W만 누르면 자연스럽게 걷기", Mathf.Abs(walkV - motor.settings.walkSpeed) < 0.2f && AnimIs("Locomotion"), $"{walkV:0.00} m/s (걷기 {motor.settings.walkSpeed}) {AnimState}");
+            // 걸으며 검 휘두르기: 걸음이 멈추지 않고 다리는 걷기 그대로 (온몸 베기 비중이 거의 없음)
+            if (combat != null && anim != null)
+            {
+                var animator = anim.animator;
+                int sw0 = combat.SwingCount;
+                float fullMax = 0f, vMin = 99f;
+                combat.AttackInputOverride = () => (true, true);
+                for (float t = 0; t < 0.6f; t += Time.deltaTime)
+                {
+                    if (animator.layerCount > 2) fullMax = Mathf.Max(fullMax, animator.GetLayerWeight(2));
+                    vMin = Mathf.Min(vMin, motor.HorizontalSpeed);
+                    yield return null;
+                }
+                combat.AttackInputOverride = () => (false, false);
+                Check("걸으면서 검 휘두르기 (걸음이 끊기지 않음)", combat.SwingCount > sw0 && vMin > motor.settings.walkSpeed * 0.8f && fullMax < 0.3f,
+                      $"휘두름 {combat.SwingCount - sw0}번, 가장 느린 속도 {vMin:0.00} m/s, 온몸 베기 비중 최대 {fullMax:0.00}");
+                frame.sprint = true;
+                yield return new WaitForSeconds(0.5f);
+                sw0 = combat.SwingCount; vMin = 99f; fullMax = 0f;
+                combat.AttackInputOverride = () => (true, true);
+                for (float t = 0; t < 0.5f; t += Time.deltaTime)
+                {
+                    if (animator.layerCount > 2) fullMax = Mathf.Max(fullMax, animator.GetLayerWeight(2));
+                    vMin = Mathf.Min(vMin, motor.HorizontalSpeed);
+                    yield return null;
+                }
+                combat.AttackInputOverride = () => (false, false);
+                Check("뛰면서 검 휘두르기 (질주가 끊기지 않음)", combat.SwingCount > sw0 && vMin > motor.settings.runSpeed * 0.8f && fullMax < 0.1f,
+                      $"휘두름 {combat.SwingCount - sw0}번, 가장 느린 속도 {vMin:0.0} m/s, 온몸 베기 비중 최대 {fullMax:0.00}");
+                combat.AttackInputOverride = null;
+            }
+            frame.sprint = true;
+            yield return Reset(90f);
+            Move(0, 1);
+            yield return new WaitForSeconds(0.5f);
 
             // 2) 골목에서 낮은 담 넘기 → 대시 → 마당 착지
             Move(-1, 0.3f);
@@ -519,29 +569,32 @@ namespace Murim.DebugTools
                 Transform wfl = FindDeep(motor.transform, "foot_l"), wbl = FindDeep(motor.transform, "ball_l");
                 Transform wfr = FindDeep(motor.transform, "foot_r"), wbr = FindDeep(motor.transform, "ball_r");
                 int frames = 0, flat = 0;
+                bool sawClimb = false; float maxDt = 0f; // 5m 담은 0.7초 안에 다 올라 넘어가므로 오르는 동안 본 동작으로 판정
                 float worstIn = 0f, bestErr = 9f, worstAt = 0f;
                 Burst("g_wall_run", 16, 0.04f);
-                // 발마다 그 높이의 벽면을 따로 잰다 (담장 꼭대기 처마처럼 튀어나온 곳과 헷갈리지 않게). 붙기 시작하는 전환 0.12초는 뺀다
+                // 발마다 그 높이의 벽면을 따로 잰다 (담장 꼭대기 처마처럼 튀어나온 곳과 헷갈리지 않게). 달리기에서 천천히 섞이는 전환 0.3초는 뺀다
                 float Dist(Transform foot, Transform b)
                 {
                     Vector3 f = motor.transform.forward;
                     if (!Physics.Raycast(foot.position - f * 0.6f, f, out RaycastHit h, 1.4f, GameLayers.World, QueryTriggerInteraction.Ignore)) return 1f;
                     return Vector3.Dot(b.position - h.point, h.normal);
                 }
-                for (float t = 0f; t < 0.4f && motor.State == PlayerMotor.MoveState.WallClimb; t += Time.deltaTime)
+                for (float t = 0f; t < 0.7f && motor.State == PlayerMotor.MoveState.WallClimb; t += Time.deltaTime)
                 {
                     yield return new WaitForEndOfFrame();
-                    if (wfl == null || t < 0.12f) continue;
+                    maxDt = Mathf.Max(maxDt, Time.unscaledDeltaTime);
+                    if (wfl == null || t < 0.3f) continue;
                     float al = Dist(wfl, wfl), bl = Dist(wfl, wbl), ar = Dist(wfr, wfr), br = Dist(wfr, wbr);
                     float err = Mathf.Min(Mathf.Max(Mathf.Abs(al - 0.104f), Mathf.Abs(bl - 0.015f)), Mathf.Max(Mathf.Abs(ar - 0.104f), Mathf.Abs(br - 0.015f)));
                     bestErr = Mathf.Min(bestErr, err);
                     float inn = Mathf.Min(Mathf.Min(al, bl), Mathf.Min(ar, br));
                     if (inn < worstIn) { worstIn = inn; worstAt = t; }
                     frames++;
+                    if (AnimIs("Climb")) sawClimb = true;
                     if (err < 0.04f) flat++;
                 }
-                Check("벽 달려 오르기: 디딘 발바닥이 벽과 평행하게 붙음", AnimIs("Climb") && frames > 5 && flat >= frames * 0.3f && worstIn > -0.04f,
-                      $"평평하게 디딘 프레임 {flat}/{frames}, 가장 잘 붙은 오차 {bestErr * 100f:0.0}cm, 가장 깊이 파고든 곳 {worstIn * 100f:0.0}cm({worstAt:0.00}초), 동작={AnimState}");
+                Check("벽 달려 오르기: 디딘 발바닥이 벽과 평행하게 붙음", sawClimb && frames > 5 && flat >= frames * 0.3f && worstIn > -0.04f,
+                      $"평평하게 디딘 프레임 {flat}/{frames}, 가장 잘 붙은 오차 {bestErr * 100f:0.0}cm, 가장 깊이 파고든 곳 {worstIn * 100f:0.0}cm({worstAt:0.00}초), 동작={AnimState}, 가장 긴 프레임 {maxDt * 1000f:0}ms");
             }
             yield return Shot("05_tall_wall_climb");
             Check("벽타기 중 오르는 높은 담은 그대로 보임", SeeThroughWall.FadedNear(motor.transform.position, 1.5f) == 0, $"반투명 조각={SeeThroughWall.FadedPieceCount} cam={cameraRig.transform.position} player={motor.transform.position} {SeeThroughWall.FadedNames()}");
@@ -567,42 +620,144 @@ namespace Murim.DebugTools
             yield return WaitGrounded(3f);
             Check("벽 점프 착지 강화", motor.LastLanding.enhanced, $"fall={motor.LastLanding.fallHeight:0.00}");
 
-            // 6) 제자리 점프 높이
-            yield return Reset(0f); // 북쪽(낮은 담)이 아닌 동쪽을 보지 않게 yaw 0 → W=+Z 이지만 입력 없음
+            // 5-1) 아무리 높은 벽도: 골목을 막는 30 m 기둥을 세우고 전력질주로 붙어 오른다 → 멈추면 붙어 버티기 → S로 내려가기
+            yield return Reset(90f);
+            {
+                var tower = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                tower.name = "AutoTest_Tower";
+                Vector3 bp = motor.transform.position;
+                tower.transform.position = bp + new Vector3(4.5f, 15f, 0f);
+                tower.transform.localScale = new Vector3(1f, 30f, 2.8f);
+                Physics.SyncTransforms();
+                Move(0, 1);
+                float entryVy = 0f;
+                yield return WaitState(PlayerMotor.MoveState.WallClimb, 3f);
+                entryVy = motor.Velocity.y;
+                Check("전력질주로 벽에 닿으면 멈칫하지 않고 그 기세로 달려 오름", motor.State == PlayerMotor.MoveState.WallClimb && entryVy > 2.5f, $"붙는 순간 오르는 속도 {entryVy:0.0} m/s");
+                float wy0 = motor.transform.position.y;
+                bool slid = false;
+                float prevY = wy0;
+                for (float t = 0; t < 2.4f; t += Time.deltaTime)
+                {
+                    if (motor.transform.position.y < prevY - 0.02f) slid = true;
+                    prevY = motor.transform.position.y;
+                    yield return null;
+                }
+                float climbed = motor.transform.position.y - wy0;
+                Check("높이 제한 없이 계속 오름 (미끄러지지 않음)", motor.State == PlayerMotor.MoveState.WallClimb && climbed > 10f && !slid, $"{climbed:0.0} m 오름, 미끄러짐={slid}");
+                Move(0, 0);
+                yield return new WaitForSeconds(0.6f);
+                float yHold = motor.transform.position.y;
+                yield return new WaitForSeconds(1.0f);
+                yield return Shot("05b_wall_cling");
+                Check("손을 떼면 벽에 붙어 버팀 (그 자리에 멈춤)", motor.State == PlayerMotor.MoveState.WallClimb && Mathf.Abs(motor.transform.position.y - yHold) < 0.05f && AnimIs("Cling"),
+                      $"1초 동안 {motor.transform.position.y - yHold:+0.00;-0.00} m, 동작 {AnimState}");
+                Move(0, -1);
+                yield return new WaitForSeconds(0.8f);
+                float down = yHold - motor.transform.position.y;
+                Check("S로 벽을 타고 내려감", motor.State == PlayerMotor.MoveState.WallClimb && down > 1.2f, $"{down:0.0} m 내려감");
+                // 벽에서 뛰어내리면: 높으니 천천히 내려오고 화면에 바람 줄기
+                FallWindFx.MaxIntensitySeen = 0f;
+                Move(0, 0);
+                pendingJump = true;
+                yield return null;
+                bool glided = false;
+                float maxDownV = 0f;
+                for (float t = 0; t < 4f && motor.State != PlayerMotor.MoveState.Grounded; t += Time.deltaTime)
+                {
+                    glided |= motor.InGlide;
+                    if (motor.Velocity.y < 0f) maxDownV = Mathf.Max(maxDownV, -motor.Velocity.y);
+                    yield return null;
+                }
+                Check("벽 높은 곳에서 뛰어내리면 천천히 내려옴 + 바람 줄기", glided && maxDownV <= motor.settings.glideMaxFallSpeed + 0.5f && FallWindFx.MaxIntensitySeen > 0.3f,
+                      $"천천히={glided}, 가장 빠른 낙하 {maxDownV:0.0} m/s, 바람 {FallWindFx.MaxIntensitySeen:0.00}");
+                Destroy(tower);
+                yield return null;
+            }
+
+            // 6) 스페이스 점프: 바로 뛰고(준비 동작 없음) 위로만, 낮으니 그냥 떨어진다. 공중에서 한 번 더 = 덤블링 더블 점프
+            yield return Reset(0f);
+            {
+                float by = motor.transform.position.y, top = by, lift = -1f, maxFallV = 0f;
+                Vector3 p0 = motor.transform.position;
+                pendingJump = true;
+                frame.jumpHeld = true;
+                for (float t = 0; t < 1.5f; t += Time.deltaTime)
+                {
+                    top = Mathf.Max(top, motor.transform.position.y);
+                    if (lift < 0f && motor.State == PlayerMotor.MoveState.Airborne) lift = t;
+                    maxFallV = Mathf.Max(maxFallV, -motor.Velocity.y);
+                    if (motor.State == PlayerMotor.MoveState.Grounded && lift > 0f) break;
+                    yield return null;
+                }
+                frame.jumpHeld = false;
+                float drift = Vector3.ProjectOnPlane(motor.transform.position - p0, Vector3.up).magnitude;
+                Check("스페이스 점프: 바로 위로만 (준비 동작·앞뒤 이동 없음)", lift >= 0f && lift < 0.05f && Mathf.Abs(top - by - motor.settings.jumpHeight) < 0.25f && drift < 0.1f,
+                      $"뜨기까지 {lift:0.000}초, 높이 {top - by:0.00} m (설정 {motor.settings.jumpHeight}), 옆으로 {drift:0.00} m");
+                Check("낮은 점프는 그냥 뚝 떨어짐 (천천히 내려오지 않음)", maxFallV > motor.settings.glideMaxFallSpeed * 0.9f || maxFallV > 8f, $"가장 빠른 낙하 {maxFallV:0.0} m/s");
+            }
+            yield return new WaitForSeconds(0.3f);
+            {
+                Burst("c_standing_jump", 24, 0.05f);
+                float by = motor.transform.position.y, top = by;
+                Vector3 p0 = motor.transform.position;
+                pendingJump = true;
+                frame.jumpHeld = true;
+                yield return WaitState(PlayerMotor.MoveState.Airborne, 0.3f);
+                while (motor.Velocity.y > 0.5f) { yield return null; }
+                float firstTop = motor.transform.position.y - by;
+                pendingJump = true;   // 꼭대기에서 한 번 더
+                yield return null;
+                yield return null;
+                bool flipAnim = AnimIs("DoubleFlip");
+                string a2 = AnimState;
+                for (float t = 0; t < 2f && motor.State != PlayerMotor.MoveState.Grounded; t += Time.deltaTime)
+                {
+                    top = Mathf.Max(top, motor.transform.position.y);
+                    yield return null;
+                }
+                frame.jumpHeld = false;
+                float drift = Vector3.ProjectOnPlane(motor.transform.position - p0, Vector3.up).magnitude;
+                Check("더블 점프: 공중에서 한 번 더 위로만 + 앞으로 덤블링 동작", motor.DoubleJumpCount == 1 && top - by > firstTop + motor.settings.doubleJumpHeight * 0.85f && drift < 0.1f && flipAnim,
+                      $"횟수 {motor.DoubleJumpCount}, 첫 점프 {firstTop:0.00} m → 최고 {top - by:0.00} m, 옆으로 {drift:0.00} m, 동작 {a2}");
+            }
+            yield return new WaitForSeconds(0.3f);
+
+            // 6-0) Ctrl+스페이스 경공 도약: 아주 짧게 웅크렸다가 매우 높이 (주인공 키의 5배 이상) → 높으니 천천히 내려온다
+            yield return Reset(0f);
             float baseY = motor.transform.position.y;
             float peak = baseY;
-            Burst("c_standing_jump", 24, 0.05f);
-            pendingJump = true;
-            frame.jumpHeld = true;
+            FallWindFx.MaxIntensitySeen = 0f;
+            pendingQinggong = true;
             var seen = new System.Collections.Generic.List<string>();
             float liftOff = -1f, apexAt = -1f, landAt = -1f, maxDown = 0f;
             bool shotLeap = false, shotFloat = false;
-            for (float t = 0; t < 2.8f; t += Time.deltaTime)
+            for (float t = 0; t < 5f; t += Time.deltaTime)
             {
                 peak = Mathf.Max(peak, motor.transform.position.y);
                 if (liftOff < 0f && motor.State == PlayerMotor.MoveState.Airborne) liftOff = t;
                 if (liftOff > 0f && apexAt < 0f && motor.Velocity.y <= 0f) apexAt = t;
                 if (apexAt > 0f && landAt < 0f && motor.State == PlayerMotor.MoveState.Grounded) landAt = t;
                 if (apexAt > 0f && landAt < 0f) maxDown = Mathf.Max(maxDown, -motor.Velocity.y);
-                if (!shotLeap && liftOff > 0f && t - liftOff > 0.22f) { shotLeap = true; StartCoroutine(Shot("20_qinggong_leap")); }
-                if (!shotFloat && apexAt > 0f && t - apexAt > 0.35f) { shotFloat = true; StartCoroutine(Shot("22_qinggong_float")); }
+                if (!shotLeap && liftOff > 0f && t - liftOff > 0.3f) { shotLeap = true; StartCoroutine(Shot("20_qinggong_leap")); }
+                if (!shotFloat && apexAt > 0f && t - apexAt > 0.6f) { shotFloat = true; StartCoroutine(Shot("22_qinggong_float")); }
                 if (anim != null && (seen.Count == 0 || seen[seen.Count - 1] != anim.Current)) seen.Add(anim.Current);
+                if (landAt > 0f && t - landAt > 0.8f) break;
                 yield return null;
             }
-            frame.jumpHeld = false;
             string animFlow = string.Join("→", seen);
-            // 경공 도약: 준비(웅크림)→박차 오름→(꼭대기에서 잠깐)→날개 편 채 천천히 내려옴→가볍게 착지→서기
-            bool flowOk = seen.Contains("Leap") && seen.Contains("Float") && seen.Contains("LandSoft")
-                          && seen.IndexOf("Leap") < seen.IndexOf("Float") && seen.IndexOf("Float") < seen.IndexOf("LandSoft");
-            Check("제자리 점프 동작 흐름 (경공 도약→천천히 내려오기→착지→서기)", anim == null || (flowOk && anim.Current == "Locomotion"), animFlow);
+            bool flowOk = seen.Contains("Leap") && seen.Contains("Float") && seen.IndexOf("Leap") < seen.IndexOf("Float");
+            Check("경공 도약 동작 흐름 (웅크려 박차기→높이 솟기→학 자세로 천천히 내려오기→착지)", anim == null || (flowOk && anim.Current == "Locomotion"), animFlow);
             float squat = motor.settings.jumpSquatTime;
-            Check("경공 도약: 웅크렸다가(준비 동작) 박차 오름", motor.SquatJumpCount == 1 && liftOff >= squat * 0.6f && liftOff <= squat + 0.08f && seen.Contains("Leap"),
+            Check("Ctrl+스페이스: 아주 짧은 준비 동작 뒤 박차 오름", motor.SquatJumpCount == 1 && liftOff >= squat * 0.5f && liftOff <= squat + 0.06f && seen.Contains("Leap"),
                   $"준비 {liftOff:0.000}초 (설정 {squat}) 횟수={motor.SquatJumpCount}");
-            Check("경공 도약 높이", Mathf.Abs(peak - baseY - motor.settings.qinggongJumpHeight) < 0.3f, $"{peak - baseY:0.00} m (설정 {motor.settings.qinggongJumpHeight})");
+            Check("경공 도약 높이 = 주인공 키의 5배 이상", peak - baseY > 1.8f * 5f && Mathf.Abs(peak - baseY - motor.settings.qinggongJumpHeight) < 0.6f,
+                  $"{peak - baseY:0.0} m (설정 {motor.settings.qinggongJumpHeight}, 키의 {(peak - baseY) / 1.8f:0.0}배)");
             float descent = landAt - apexAt;
             float normalDescent = Mathf.Sqrt(2f * (peak - baseY) / (motor.settings.gravity * motor.settings.fallGravityMultiplier));
-            Check("경공 도약: 꼭대기 뒤 천천히 내려옴", landAt > 0f && descent > normalDescent * 1.8f && maxDown <= motor.settings.qinggongMaxFallSpeed + 0.1f,
-                  $"내려오기 {descent:0.00}초 (보통 낙하 {normalDescent:0.00}초), 가장 빠른 낙하 {maxDown:0.0} m/s");
+            Check("높은 곳(키의 4배 이상)에서만 천천히 내려옴", landAt > 0f && descent > normalDescent * 1.5f && maxDown <= motor.settings.glideMaxFallSpeed + 0.1f,
+                  $"내려오기 {descent:0.00}초 (그냥 떨어지면 {normalDescent:0.00}초), 가장 빠른 낙하 {maxDown:0.0} m/s");
+            Check("높이 솟고 내려올 때 화면에 바람 줄기", FallWindFx.MaxIntensitySeen > 0.4f, $"가장 센 바람 {FallWindFx.MaxIntensitySeen:0.00}");
 
             // 6-1) 연속 도약: 달리다 점프 → 착지 순간 다시 점프하면 속도가 살아서 더 빨라진다
             yield return Reset(90f);

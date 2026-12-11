@@ -454,9 +454,145 @@ def make_wall_run(arm):
     return A.bake()
 
 
+# 걷기 수치 (게임 MovementSettings.walkSpeed와 맞출 것). 이 뼈대는 다리가 짧아(엉덩이→발목 0.83 m)
+# 자연스러운 보폭이 작다: 두 걸음 25프레임(0.83초)에 1.6 m/s면 무릎을 다 펴는 곳까지 쓴다.
+WALK_CYCLE = 25
+WALK_SPEED = 1.6
+WALK_STANCE = 0.62      # 한 발이 땅에 붙어 있는 비율
+WALK_HEEL, WALK_TOE = 15.0, 35.0   # 뒤꿈치 닿을 때 발끝 드는 각, 앞꿈치로 찰 때 뒤꿈치 드는 각
+WALK_HEEL0 = -0.27      # 뒤꿈치가 닿는 자리 (엉덩이 앞, 뼈대 y)
+WALK_DROP = 0.05        # 골반을 낮추는 높이 (무릎에 여유)
+# 발 모양 (발목 기준): 뒤꿈치 바닥, 앞꿈치(볼) 바닥
+HEEL = Vector((0, 0.05, -0.104))
+BALL = Vector((0, -0.149, -0.089))
+
+
+def _walk_foot(u, x):
+    """한 발의 발목 위치와 발 회전 (u: 0=뒤꿈치가 닿음, 걸음 한 바퀴). 디딘 동안 닿은 점은 몸에 대해 일정한 빠르기로 뒤로 간다."""
+    T = WALK_CYCLE / 30.0
+    s = WALK_STANCE
+    hp, tp = 0.12, 0.40           # 뒤꿈치로 구르기 끝, 앞꿈치로 구르기 시작
+    def stance(u):
+        c = WALK_HEEL0 + WALK_SPEED * T * u      # 뒤꿈치가 닿은 점 (몸 기준으로 뒤로)
+        if u < hp:                               # 뒤꿈치를 축으로 발끝을 내린다
+            th = -WALK_HEEL * (1 - u / hp)
+            R = rot_x(th)
+            return Vector((x, c, 0)) - R @ HEEL, th
+        if u < tp:
+            return Vector((x, c, 0)) - HEEL, 0.0
+        k = (u - tp) / (s - tp)                  # 앞꿈치를 축으로 뒤꿈치를 든다
+        th = WALK_TOE * k * k
+        R = rot_x(th)
+        ball = Vector((x, WALK_HEEL0 + WALK_SPEED * T * tp, 0)) - HEEL + BALL + Vector((0, WALK_SPEED * T * (u - tp), 0))
+        ball.z = 0.0
+        return ball - R @ BALL, th
+    if u < s:
+        a, th = stance(u)
+        return a, th
+    # 떼서 앞으로: 앞꿈치로 찬 자리에서 다음 뒤꿈치 닿는 자리까지, 무릎을 굽혀 발을 들고 온다
+    a0, th0 = stance(s - 1e-4)
+    a1, th1 = stance(0.0)
+    k = (u - s) / (1 - s)
+    e = k * k * (3 - 2 * k)
+    a = a0.lerp(a1, e)
+    a.z += 0.10 * math.sin(math.pi * min(1.0, k * 1.1))
+    th = th0 + (th1 - th0) * e - 12 * math.sin(math.pi * k)    # 지나가는 동안 발끝을 살짝 든다
+    return a, th
+
+
+def make_walk(arm):
+    """자연스러운 걷기 (반복): 뒤꿈치로 닿고 → 발바닥 → 앞꿈치로 찬다. 디딘 발은 땅에 멈춰 있다(게임 걷기 속도 = WALK_SPEED).
+    골반은 디딘 발 쪽으로 조금 쏠리고 위아래로 살짝 오르내리며, 걷는 발 쪽 골반이 앞으로 돈다. 어깨는 반대로 돈다.
+    왼팔은 다리와 엇갈려 흔들고, 오른손은 칼을 낮게 들어 칼끝이 앞아래를 본다 (하단세로 걷기)."""
+    A = Author(arm, "Sword_Walk_Loop")
+    A.leg_ik("l")
+    A.leg_ik("r")
+    A.arm_ik("r")
+    for f in range(1, WALK_CYCLE + 2):
+        u = (f - 1) / WALK_CYCLE
+        feet = {}
+        for side, x, off in (("l", 0.10, 0.0), ("r", -0.10, 0.5)):
+            a, th = _walk_foot((u - off) % 1.0, x)
+            feet[side] = A.foot(side, a, rot_x(th), 1.0, (0, -1, 0.05))
+        ph = 2 * math.pi * u                     # 왼발 뒤꿈치가 닿을 때 0
+        c = math.cos(ph)
+        mid = math.cos(2 * math.pi * (u - 0.31))  # 왼발 디딤 가운데에서 +1
+        bob = -WALK_DROP + 0.018 * math.cos(4 * math.pi * (u - 0.31) )
+        sway = 0.022 * mid
+        # 오른손(칼): 허리 옆에서 걸음 따라 조금 앞뒤로
+        palm = Vector((-0.27, -0.10 - 0.05 * c, 0.86 + bob + 0.01 * c))
+        A.key(f, (sway, 0.0, bob), [
+            ("pelvis", AZ, -5 * c), ("pelvis", AY, 2.5 * mid),
+            ("spine_01", AX, 4), ("spine_02", AZ, 7 * c), ("spine_03", AZ, 3 * c),
+            ("neck_01", AZ, -6 * c), ("neck_01", AX, -3),
+            ("upperarm_l", AY, 72), ("upperarm_l", AZ, 16 * c), ("lowerarm_l", AX, -14 - 8 * max(0.0, -c)),
+            ("upperarm_r", AY, -60)], feet,
+            hands={"r": {"palm": palm, "point": Vector((0.12, -0.75, -0.65)), "bend": Vector((-0.6, 0.5, -0.4))}})
+    return A.bake()
+
+
+# 벽에 붙어 버티기: 벽면은 WALL_Y (게임이 발밑 기준 벽까지 거리를 이 값에 맞춰 몸을 옮긴다)
+def make_wall_cling(arm):
+    """벽에 붙어 버티기 (반복): 몸은 세로로 세우고 벽 쪽으로 조금 숙인 채, 두 발끝을 벽에 딛는다 (왼발은 높이, 오른발은 낮게).
+    왼손은 머리 위 벽을 짚고, 오른손은 칼을 쥐고 몸 옆으로 내린다. 숨 쉬듯 조금씩 오르내린다."""
+    A = Author(arm, "Wall_Cling_Loop")
+    A.leg_ik("l")
+    A.leg_ik("r")
+    A.arm_ik("l")
+    A.arm_ik("r")
+    toe = BALL      # 앞꿈치를 벽에
+    for f, t in ((1, 0.0), (21, 0.5), (41, 1.0)):
+        b = 0.5 - 0.5 * math.cos(2 * math.pi * t)
+        pel = (0.0, -0.09, -0.24 + 0.012 * b)
+        feet = {}
+        for side, x, z, tilt in (("l", 0.13, 0.56, -10), ("r", -0.13, 0.22, -4)):
+            q = rot_x(tilt)               # 뒤꿈치를 조금 내린다 (앞꿈치로 딛기)
+            ball = Vector((x, WALL_Y + 0.01, z))
+            ankle = ball - q @ toe
+            feet[side] = A.foot(side, ankle, q, 1.0, (0.25 if side == "l" else -0.25, -1, 0.3))
+        A.key(f, pel, [
+            ("spine_01", AX, 4), ("spine_02", AX, 2), ("neck_01", AX, -16), ("Head", AX, -10),
+            ("spine_02", AZ, 8)], feet,
+            hands={"l": {"palm": Vector((0.30, WALL_Y + 0.05, 1.66 + 0.012 * b)), "point": None, "up": Vector((0, -1, 0.3)),
+                         "bend": Vector((1, 0.4, -0.6))},
+                   "r": {"palm": Vector((-0.30, -0.02, 0.78 + 0.01 * b)), "point": Vector((-0.15, 0.35, -0.92)),
+                         "bend": Vector((-0.8, 0.5, 0))}})
+    return A.bake()
+
+
+def make_air_flip(arm):
+    """더블 점프 덤블링: 제자리에서 앞으로 한 바퀴 돈다. 몸을 웅크려 무릎을 가슴에 붙이고(팔로 감싸듯) 돌다가
+    다 돌면 다리를 펴며 솟아오르는 자세로 돌아온다. 회전 중심은 웅크린 몸의 가운데(골반보다 조금 위·앞)."""
+    A = Author(arm, "Air_Flip")
+    N = 17
+    pel_head = arm.data.bones["pelvis"].head_local
+    com = Vector((0, -0.05, 0.16))               # 골반 머리에서 웅크린 몸 가운데까지
+    for f in range(1, N + 1):
+        t = (f - 1) / (N - 1)
+        th = 360.0 * (0.5 - 0.5 * math.cos(math.pi * t)) ** 1.0
+        tk = min(1.0, t / 0.22) if t < 0.5 else min(1.0, (1 - t) / 0.25)   # 웅크림 정도
+        tk = tk * tk * (3 - 2 * tk)
+        R = Matrix.Rotation(math.radians(th), 3, "X")
+        off = (Matrix.Identity(3) - R) @ com
+        # 펼친 자세 = 공중 체공(비연) 자세와 같게 (앞뒤 동작과 이어지게), 웅크린 자세는 무릎을 가슴에 붙이고 팔로 감싼다
+        open_rots = [(b, ax, d * (1 - tk)) for b, ax, d in rise_pose(arms_up=0.1) if b != "hand_r"]
+        tuck_rots = [
+            ("spine_01", AX, 22 * tk), ("spine_02", AX, 14 * tk), ("spine_03", AX, 6 * tk), ("neck_01", AX, 16 * tk),
+            ("thigh_l", AX, -112 * tk), ("calf_l", AX, 120 * tk), ("thigh_r", AX, -128 * tk), ("calf_r", AX, 120 * tk),
+            ("upperarm_l", AY, 55 * tk), ("upperarm_l", AZ, -40 * tk), ("lowerarm_l", AZ, 55 * tk),
+            ("upperarm_r", AY, -55 * tk), ("upperarm_r", AZ, 40 * tk), ("lowerarm_r", AZ, -55 * tk)]
+        rots = open_rots + tuck_rots + [("hand_r", AZ, -150), ("pelvis", AX, th)]   # 몸 전체를 앞으로 (자식 관절을 다 잡은 뒤 마지막에 돌린다)
+        A.key(f, tuple(off + Vector((0, 0, 0.04))), rots)
+    return A.bake()
+
+
 def make_player_actions(arm):
     make_qinggong_leap(arm)
     make_qinggong_float(arm)
     make_air_loops(arm)
     make_wall_run(arm)
+    make_walk(arm)
+    make_wall_cling(arm)
+    make_air_flip(arm)
+    print(f"[anim_author] 걷기 동작 속도 {WALK_SPEED:.2f} m/s (게임 walkSpeed와 같게)")
     print(f"[anim_author] 벽 달려 오르기 동작 속도 {WALL_RUN_SPEED:.2f} m/s (게임에서 오르는 속도 ÷ 이 값으로 재생)")

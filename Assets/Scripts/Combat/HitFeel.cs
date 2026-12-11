@@ -133,6 +133,14 @@ namespace Murim.Combat
             if (!stopping) Time.timeScale = scale;
         }
 
+        /// <summary>카메라만 앞으로 훅 (느린 화면 없이)</summary>
+        public static void CameraPunch(float amount)
+        {
+            if (!Enabled) return;
+            _ = I;
+            punch = Mathf.Max(punch, amount);
+        }
+
         public static void HitStop(float seconds)
         {
             if (!Enabled) return;

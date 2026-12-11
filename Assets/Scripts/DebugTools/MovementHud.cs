@@ -110,10 +110,10 @@ namespace Murim.DebugTools
         {
             switch (m.State)
             {
-                case PlayerMotor.MoveState.Grounded: return m.InJumpSquat ? "도약 준비" : "지상";
-                case PlayerMotor.MoveState.Airborne: return m.IsVaulting ? "담 넘기" : "공중";
+                case PlayerMotor.MoveState.Grounded: return m.InJumpSquat ? "경공 도약 준비" : m.Sprinting ? "전력질주" : "걷기";
+                case PlayerMotor.MoveState.Airborne: return m.IsVaulting ? "담 넘기" : m.InGlide ? "천천히 내려오기" : m.InQinggong ? "경공 도약" : "공중";
                 case PlayerMotor.MoveState.Dash: return "공중 대시";
-                case PlayerMotor.MoveState.WallClimb: return m.IsWallSliding ? "벽 미끄럼" : "벽타기";
+                case PlayerMotor.MoveState.WallClimb: return m.IsWallSliding ? "벽 내려가기" : m.IsClinging ? "벽에 붙어 버티기" : "벽 오르기";
                 case PlayerMotor.MoveState.Mantle: return "턱 오르기";
             }
             return m.State.ToString();
@@ -124,7 +124,7 @@ namespace Murim.DebugTools
             GUILayout.BeginArea(new Rect(12, 12, 330, 250), panelBox);
             GUILayout.Label($"<b>상태</b>  {StateName(motor)}", header);
             GUILayout.Label($"수평 속도  {motor.HorizontalSpeed:0.0} m/s    높이  {motor.transform.position.y:0.0} m", small);
-            GUILayout.Label($"공중 대시  {motor.AirDashesLeft}/{settings.airDashCount}    벽 오르기  {Mathf.RoundToInt(motor.ClimbBudget01 * 100)}%", small);
+            GUILayout.Label($"공중 대시  {motor.AirDashesLeft}/{settings.airDashCount}    더블 점프  {motor.DoubleJumpsLeft}/{settings.doubleJumpCount}", small);
             GUILayout.Space(4);
             GUILayout.Label($"벽타기 {motor.WallClimbCount}   대시 {motor.DashCount}   연속 도약 {motor.ChainJumpCount}   경공 도약 {motor.SquatJumpCount}", small);
             GUILayout.Label($"착지 강화 {motor.EnhancedLandingCount}   <color=#ffb347>연계 성공 {motor.ComboCount}</color>", small);
@@ -139,7 +139,7 @@ namespace Murim.DebugTools
             const float w = 330, h = 330;
             GUILayout.BeginArea(new Rect(12, Screen.height - h - 12, w, h), panelBox);
             GUILayout.Label("<b>조작</b>", header);
-            GUILayout.Label("WASD  이동 (카메라 기준)\n마우스  시점 · 휠  거리\nSpace  경공 도약 / 벽에서 뛰어내리기\nShift  공중 대시\n착지 순간 Space  연속 도약 (속도 유지)\n벽 쪽으로 달리기  벽타기 → 담 넘기\n벽에서 반대 방향  손 놓기\n좌클릭  검 연환 (누르고 있으면 계속)\n1/2/3  무공 선택 (제목 화면에선 문파)\nR  처음 위치 · F2  횟수 초기화\nF1  설정 · H  안내 숨기기 · Esc  일시정지", small);
+            GUILayout.Label("WASD  걷기 (카메라 기준)\nShift 누르고  전력질주 · 공중에선 대시\n마우스  시점 · 휠  거리\nSpace  점프 (위로만) · 공중에서 한 번 더 = 더블 점프\nCtrl+Space  경공 도약 (아주 높이)\n착지 순간 Space  연속 도약 (속도 유지)\n벽 쪽으로 전력질주  벽타기 → 담 넘기\n벽에서 W/S/손 떼기  오르기/내려가기/버티기\n벽에서 Space  벽 점프 · 반대 방향  손 놓기\n좌클릭  검 연환 (누르고 있으면 계속)\n1/2/3  무공 선택 (제목 화면에선 문파)\nR  처음 위치 · F2  횟수 초기화\nF1  설정 · H  안내 숨기기 · Esc  일시정지", small);
             GUILayout.EndArea();
         }
 
@@ -163,8 +163,13 @@ namespace Murim.DebugTools
             scroll = GUILayout.BeginScrollView(scroll);
             var s = settings;
             GUILayout.Label("<b>달리기·점프</b>", label);
-            s.runSpeed = S("달리기 속도", s.runSpeed, 3f, 20f);
+            s.walkSpeed = S("걷기 속도", s.walkSpeed, 1f, 6f);
+            s.runSpeed = S("전력질주 속도 (Shift)", s.runSpeed, 3f, 20f);
             s.jumpHeight = S("점프 높이", s.jumpHeight, 0.5f, 4f);
+            s.doubleJumpHeight = S("더블 점프 높이", s.doubleJumpHeight, 0.5f, 5f);
+            s.qinggongJumpHeight = S("경공 도약 높이 (Ctrl+스페이스)", s.qinggongJumpHeight, 3f, 30f);
+            s.glideMinHeight = S("천천히 내려오는 최소 높이", s.glideMinHeight, 2f, 20f);
+            s.glideMaxFallSpeed = S("천천히 내려올 때 낙하 속도", s.glideMaxFallSpeed, 2f, 20f);
             s.gravity = S("중력", s.gravity, 10f, 60f);
             s.fallGravityMultiplier = S("낙하 중력 배율", s.fallGravityMultiplier, 1f, 3f);
             s.airAcceleration = S("공중 방향 전환", s.airAcceleration, 0f, 60f);
@@ -182,8 +187,7 @@ namespace Murim.DebugTools
             s.wallCheckDistance = S("벽 감지 거리", s.wallCheckDistance, 0.1f, 1.2f);
             s.climbEnterDot = S("벽 정면 판정 (0~1)", s.climbEnterDot, 0f, 1f);
             s.climbSpeed = S("오르는 속도", s.climbSpeed, 2f, 15f);
-            s.climbMaxTime = S("오를 수 있는 시간", s.climbMaxTime, 0.2f, 2f);
-            s.wallSlideSpeed = S("벽 미끄럼 속도", s.wallSlideSpeed, 0f, 8f);
+            s.climbDownSpeed = S("내려가는 속도", s.climbDownSpeed, 1f, 10f);
             GUILayout.Label("<b>턱 오르기·담 넘기</b>", label);
             s.ledgeReachHeight = S("손 닿는 높이", s.ledgeReachHeight, 1.2f, 4f);
             s.mantleDuration = S("턱 오르는 시간", s.mantleDuration, 0.05f, 0.6f);

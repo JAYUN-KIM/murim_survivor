@@ -46,6 +46,9 @@ namespace Murim.Combat
 
         void Awake()
         {
+            // 건물 텍스처 재질(노멀 맵)과 담의 반투명 재질은 처음 화면에 나올 때 셰이더를 컴파일하느라 한순간 멈춘다
+            // (벽을 타며 카메라가 담을 뚫는 순간 등) → 시작할 때 미리 다 불러 둔다
+            Shader.WarmupAllShaders();
             BestClearTime = PlayerPrefs.GetFloat(BestKey, 0f);
             var saved = (SwordPath)PlayerPrefs.GetInt(SectKey, (int)SwordPath.Hwasan);
             if (saved != SwordPath.None && SkillBook.Sect(saved) != null) SelectedSect = saved;

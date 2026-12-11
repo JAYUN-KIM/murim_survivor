@@ -65,7 +65,7 @@ namespace Murim.Movement
             if (animated) tx *= 0.5f; // 질주 동작 자체가 앞으로 숙이므로 덜 기울인다
             switch (motor.State)
             {
-                case PlayerMotor.MoveState.WallClimb: tx = motor.IsWallSliding ? -6f : (animated ? 0f : 14f); tz = 0f; break; // 기울이면 디딘 발이 벽을 파고든다
+                case PlayerMotor.MoveState.WallClimb: tx = animated ? 0f : (motor.IsWallSliding ? -6f : 14f); tz = 0f; break; // 기울이면 디딘 발이 벽을 파고든다
                 case PlayerMotor.MoveState.Mantle: tx = animated ? 12f : 25f; tz = 0f; break;
                 case PlayerMotor.MoveState.Dash: tx = animated ? 0f : 28f; break; // 공중제비 동작이 회전을 맡는다
                 case PlayerMotor.MoveState.Airborne: tx += Mathf.Clamp(-v.y * 0.8f, -10f, 10f) * (animated ? 0.5f : 1f); break;
@@ -106,7 +106,7 @@ namespace Murim.Movement
             // 벽 달려 오르기: 실제 벽까지 거리에 맞춰 몸을 앞뒤로 옮겨 발바닥이 벽에 딱 붙게.
             // 발이 닿는 높이 세 곳을 재어 가운데 값을 쓴다 (담장 꼭대기 처마·창문 같은 튀어나온 곳에 휘둘리지 않게)
             float wallTarget = 0f;
-            if (animated && motor.State == PlayerMotor.MoveState.WallClimb && !motor.IsWallSliding)
+            if (animated && motor.State == PlayerMotor.MoveState.WallClimb)
             {
                 int n = 0;
                 for (int i = 0; i < 3; i++)

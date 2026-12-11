@@ -37,6 +37,7 @@ public static partial class MovementTestBuilder
         EnsureFolder("Assets/Scenes");
         EnsureFolder("Assets/Settings");
         EnsureFolder(MatDir);
+        archCache = null; // 건물 텍스처 재질은 장면을 만들 때마다 새로 맞춘다
         EnsureFolder("Assets/Textures");
         EnsureFolder("Assets/Prefabs");
         EnsureEnemyLayer();
@@ -195,6 +196,7 @@ public static partial class MovementTestBuilder
         rig.target = player.transform;
         rig.motor = motor;
         rig.settings = settings;
+        camGo.AddComponent<Murim.CameraRig.FallWindFx>().motor = motor;   // 아주 높은 곳에서 떨어질 때 바람 줄기
         motor.cameraTransform = camGo.transform;
         camGo.transform.position = Spawn + new Vector3(-5f, 2.5f, 0f);
 
@@ -325,6 +327,7 @@ public static partial class MovementTestBuilder
         foreach (var c in go.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(c);
         go.isStatic = true;
         foreach (Transform t in go.GetComponentsInChildren<Transform>()) t.gameObject.isStatic = true;
+        ApplyArchMaterials(go); // 회벽·마름돌·기와·나뭇결 텍스처 재질로
         return go;
     }
 
@@ -373,6 +376,9 @@ public static partial class MovementTestBuilder
         c.transform.SetParent(parent);
         c.transform.position = footCenter + Vector3.up * size.y * 0.5f;
         c.transform.localScale = size;
+        // 돌·회벽·나무 상자는 실제 크기 텍스처 좌표 + 건물 재질 (축대·계단·다리가 모델 건물과 같은 질감)
+        Material arch = mat != null && BlockToArch.TryGetValue(mat.name, out var key) ? ArchMaterial(key) : null;
+        if (arch != null) { MeterBoxUV(c, size); mat = arch; }
         c.GetComponent<Renderer>().sharedMaterial = mat;
         if (!collider) Object.DestroyImmediate(c.GetComponent<Collider>());
         c.isStatic = true;
@@ -449,7 +455,11 @@ public static partial class MovementTestBuilder
             go.transform.localRotation = Quaternion.identity;
             foreach (var c in go.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(c);
 
-            // Blender 축 변환 결과와 상관없이 뼈대의 정면(발목→발끝)이 +Z를 보게 맞춘다
+            // Blender 축 변환 결과와 상관없이 뼈대의 정면(발목→발끝)이 +Z를 보게 맞춘다.
+            // 기본 자세는 FBX의 첫 동작(이름순, 지금은 공중제비)이라 발끝이 엉뚱할 수 있다 → 서 있는 동작으로 맞춘 뒤 잰다
+            var stand = AssetDatabase.LoadAllAssetsAtPath($"{ModelDir}/Player.fbx").OfType<AnimationClip>()
+                .FirstOrDefault(c => c.name == "Sword_Idle" || c.name == "Idle");
+            if (stand != null) stand.SampleAnimation(go, 0f);
             if (FacesBackward(go.transform, player))
                 go.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
 
@@ -527,7 +537,13 @@ public static partial class MovementTestBuilder
         if (m == null) { m = new Material(Shader.Find("Standard")); AssetDatabase.CreateAsset(m, p); }
         m.shader = Shader.Find("Standard");
         m.color = src.HasProperty("_Color") ? src.color : Color.white;
-        if (src.HasProperty("_MainTex")) m.mainTexture = src.mainTexture;
+        if (src.HasProperty("_MainTex")) { m.mainTexture = src.mainTexture; m.mainTextureScale = src.mainTextureScale; }
+        if (src.HasProperty("_BumpMap") && src.GetTexture("_BumpMap") != null)
+        {
+            m.SetTexture("_BumpMap", src.GetTexture("_BumpMap"));
+            m.SetFloat("_BumpScale", src.GetFloat("_BumpScale"));
+            m.EnableKeyword("_NORMALMAP");
+        }
         m.SetFloat("_Glossiness", src.HasProperty("_Glossiness") ? src.GetFloat("_Glossiness") : 0.1f);
         m.SetFloat("_Mode", 2f);
         m.SetOverrideTag("RenderType", "Transparent");
@@ -660,6 +676,17 @@ public static partial class MovementTestBuilder
         var texAsset = AssetDatabase.LoadAssetAtPath<Texture2D>(TexPath);
         var m = Lit("Ground", Color.white);
         m.mainTexture = texAsset;
+        // 화강암 판석 (Tools/Art/make_arch_textures.py, 한 장 4m): 있으면 그것으로 + 노멀
+        if (archCache == null) PrepareArchTextures();
+        var paving = AssetDatabase.LoadAssetAtPath<Texture2D>($"{ArchTexDir}/Paving.png");
+        var pavingN = AssetDatabase.LoadAssetAtPath<Texture2D>($"{ArchTexDir}/Paving_n.png");
+        if (paving != null)
+        {
+            m.mainTexture = paving;
+            m.color = new Color(0.95f, 0.94f, 0.92f);
+            m.SetFloat("_Glossiness", 0.12f);
+            if (pavingN != null) { m.SetTexture("_BumpMap", pavingN); m.SetFloat("_BumpScale", 0.7f); m.EnableKeyword("_NORMALMAP"); }
+        }
         m.mainTextureScale = new Vector2(130f / 4f, 110f / 4f);
         EditorUtility.SetDirty(m);
         return m;

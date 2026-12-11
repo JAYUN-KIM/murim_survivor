@@ -5,7 +5,7 @@ namespace Murim.Movement
 {
     /// <summary>
     /// 이동 상태 → 애니메이터 상태. 상태 이름은 CharacterAnimationSetup이 만드는 Player.controller와 맞춘다.
-    /// 0층: Locomotion(대기·조깅·질주), Takeoff(제자리 도약), Air(상승 웅크림↔하강, VertSpeed로 섞음),
+    /// 0층: Locomotion(대기·걷기·조깅·질주), Takeoff(제자리 도약), Air(상승 웅크림↔하강, VertSpeed로 섞음),
     ///      Leap(경공 도약: 준비→박차 오름), Float(경공 도약 뒤 천천히 내려오기),
     ///      Flip(공중 대시·벽 점프 공중제비), Climb(벽 달려 오르기), Mantle, LandSoft, LandHard, Death
     ///      Locomotion은 과속(12.5 m/s 이상)이면 전용 경공 달리기로 넘어간다
@@ -81,7 +81,7 @@ namespace Murim.Movement
         string current;
         bool landing;
         bool dead;
-        bool hasLeap, hasFloat;
+        bool hasLeap, hasFloat, hasCling, hasDoubleFlip;
         float sincePlay; // 전환 요청이 애니메이터에 반영되기 전에 이름을 덮어쓰지 않게
         float upperBusy; // 검 휘두르기가 끝나기 전엔 피격 동작으로 끊지 않는다
 
@@ -91,10 +91,13 @@ namespace Murim.Movement
             LoadClipInfo();
             hasLeap = animator.HasState(0, Animator.StringToHash("Leap"));
             hasFloat = animator.HasState(0, Animator.StringToHash("Float"));
+            hasCling = animator.HasState(0, Animator.StringToHash("Cling"));
+            hasDoubleFlip = animator.HasState(0, Animator.StringToHash("DoubleFlip"));
             animator.applyRootMotion = false;
             motor.StateChanged += OnStateChanged;
             motor.Landed += OnLanded;
             motor.JumpSquatStarted += OnJumpSquat;
+            motor.DoubleJumped += OnDoubleJump;
             if (combat != null) combat.Swung += OnSwung;
             if (health != null) { health.Died += OnDied; health.Hurt += OnHurt; }
             Play("Locomotion", 0f);
@@ -102,7 +105,7 @@ namespace Murim.Movement
 
         void OnDestroy()
         {
-            if (motor != null) { motor.StateChanged -= OnStateChanged; motor.Landed -= OnLanded; motor.JumpSquatStarted -= OnJumpSquat; }
+            if (motor != null) { motor.StateChanged -= OnStateChanged; motor.Landed -= OnLanded; motor.JumpSquatStarted -= OnJumpSquat; motor.DoubleJumped -= OnDoubleJump; }
             if (combat != null) combat.Swung -= OnSwung;
             if (health != null) { health.Died -= OnDied; health.Hurt -= OnHurt; }
         }
@@ -142,7 +145,8 @@ namespace Murim.Movement
                     Play("Flip", 0.05f, 0f, true); // 연속 대시도 처음부터
                     break;
                 case PlayerMotor.MoveState.WallClimb:
-                    Play("Climb", 0.1f);
+                    // 달려오던 동작에서 벽 오르기로 천천히 섞어 한 번에 바뀌어 보이지 않게
+                    Play(ClimbState(), from == PlayerMotor.MoveState.Grounded ? 0.28f : 0.18f);
                     break;
                 case PlayerMotor.MoveState.Mantle:
                     Play("Mantle", 0.08f);
@@ -165,7 +169,17 @@ namespace Murim.Movement
             Play(info.fallHeight >= hardLandHeight && !info.qinggong ? "LandHard" : "LandSoft", 0.05f, 0f, true);
         }
 
-        /// <summary>땅에서 점프: 웅크렸다(준비) 박차 오르고 두 팔을 펼치는 경공 도약 (Blender에서 만든 Qinggong_Leap).
+        string ClimbState() => !hasCling || motor.Velocity.y > 0.6f ? "Climb" : "Cling";
+
+        /// <summary>더블 점프: 제자리에서 앞으로 한 바퀴 덤블링 (anim_author.py Air_Flip)</summary>
+        void OnDoubleJump()
+        {
+            if (dead) return;
+            landing = false;
+            Play(hasDoubleFlip ? "DoubleFlip" : "Flip", 0.05f, 0f, true);
+        }
+
+        /// <summary>Ctrl+스페이스 경공 도약: 웅크렸다(준비) 박차 오르고 두 팔을 펼치는 경공 도약 (Blender에서 만든 Qinggong_Leap).
         /// 준비 시간이 짧으면(달리며 점프) 동작 앞부분을 건너뛰어, 박차는 장면이 실제로 뜨는 순간과 겹치게 한다</summary>
         void OnJumpSquat()
         {
@@ -242,7 +256,8 @@ namespace Murim.Movement
             if (animator.layerCount > FullLayer)
             {
                 bool attacking = upperBusy > -0.15f && LastAttack != null && LastAttack.StartsWith("Atk_");
-                float target = attacking && grounded ? 1f - Mathf.Clamp01((motor.HorizontalSpeed - 1f) / 3f) : 0f;
+                // 걷거나 뛰며 휘두르면 다리는 걷기·달리기 그대로 (거의 멈춰 서 있을 때만 발을 디딘 베기 자세)
+                float target = attacking && grounded ? 1f - Mathf.Clamp01((motor.HorizontalSpeed - 0.3f) / 0.7f) : 0f;
                 fullWeight = Mathf.MoveTowards(fullWeight, target, dt * 8f);
                 animator.SetLayerWeight(FullLayer, fullWeight);
             }
@@ -260,22 +275,22 @@ namespace Murim.Movement
                 current = "Locomotion";
             }
             // 컨트롤러가 Takeoff/Flip 다음 체공으로 넘겼으면 이름을 맞춘다
-            if ((current == "Takeoff" || current == "Flip" || current == "Leap") && settled && animator.GetCurrentAnimatorStateInfo(0).IsName("Air"))
+            if ((current == "Takeoff" || current == "Flip" || current == "Leap" || current == "DoubleFlip") && settled && animator.GetCurrentAnimatorStateInfo(0).IsName("Air"))
                 current = "Air";
             // 땅 위에서 대시가 끝나 체공 자세로 넘어갔으면 달리기로
             if (grounded && !landing && current == "Air") Play("Locomotion", 0.15f);
 
-            // 경공 도약: 꼭대기를 지나 천천히 내려오기 시작하면 날개를 편 체공 자세로. 경공이 끊기면(내려찍기) 보통 체공으로
+            // 높은 곳(주인공 키의 4배 이상)에서 내려올 때만 날개를 편 학 자세로 천천히. 낮으면 보통 체공
             if (motor.State == PlayerMotor.MoveState.Airborne && hasFloat)
             {
-                if (motor.InQinggongFloat && (current == "Leap" || current == "Air")) Play("Float", 0.35f);
-                else if (!motor.InQinggong && current == "Float") Play("Air", 0.2f);
+                if (motor.InGlide && (current == "Leap" || current == "Air")) Play("Float", 0.35f);
+                else if (!motor.InGlide && current == "Float") Play("Air", 0.2f);
             }
 
-            // 벽 미끄럼은 체공 자세로, 다시 오르면 벽타기. 벽 달려 오르기는 오르는 속도만큼 발을 굴려 디딘 발이 벽에 멈춰 있게
+            // 벽: 오르면 발바닥을 벽에 대고 달려 오르기(오르는 속도만큼 발을 굴려 디딘 발이 벽에 멈춰 있게), 멈추거나 내려가면 벽에 붙어 버티는 자세
             if (motor.State == PlayerMotor.MoveState.WallClimb)
             {
-                Play(motor.IsWallSliding ? "Air" : "Climb", 0.15f);
+                Play(ClimbState(), 0.22f);
                 animator.SetFloat(ClimbMulId, Mathf.Clamp(motor.Velocity.y / WallRunClipSpeed, 0.5f, 3f));
             }
         }

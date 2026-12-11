@@ -371,12 +371,8 @@ namespace Murim.Combat
                     anyKill |= !e.Alive;
                 }
                 if (anyKill) HitFeel.Kill();
-                // 마무리 첫 타: 잠깐 느린 화면 + 카메라가 훅 들어간다 (종남은 더 무겁게)
-                if (isLast && k == 0)
-                {
-                    bool heavy = Path == SwordPath.Jongnam;
-                    HitFeel.Finisher(heavy ? 0.26f : 0.18f, heavy ? 0.22f : 0.32f, heavy ? 0.55f : 0.35f);
-                }
+                // 마무리 첫 타: 카메라가 앞으로 훅 들어갔다 빠진다 (느린 화면은 쓰지 않는다 — 사용자 요청)
+                if (isLast && k == 0) HitFeel.CameraPunch(Path == SwordPath.Jongnam ? 0.55f : 0.35f);
             }
             SlashEffect.Spawn(Chest + Vector3.up * (k * 0.15f), swingDir, range, arc, PathColor, Glow, cur.spin ? 0.24f : 0.16f);
 

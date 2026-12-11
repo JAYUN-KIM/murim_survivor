@@ -1,4 +1,4 @@
-using UnityEditor;
+﻿using UnityEditor;
 using UnityEngine;
 
 /// <summary>
@@ -112,10 +112,13 @@ public static partial class MovementTestBuilder
 
         // ── 가운데 위: 대연무장 ──
         var plaza = Group(level, "Plaza_대연무장");
-        // 연무장 바닥: 같은 박석 텍스처를 2m 큰 판석으로, 조금 밝게
+        // 연무장 바닥: 화강암 판석 텍스처를 1.5배 큰 판석으로, 조금 밝게 (텍스처가 없으면 예전 박석)
         var mPaving = Lit("PlazaPaving", new Color(1.05f, 1.02f, 0.96f));
-        mPaving.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(TexPath);
-        mPaving.mainTextureScale = new Vector2(50f / 8f, 30f / 8f);
+        var pav = AssetDatabase.LoadAssetAtPath<Texture2D>($"{ArchTexDir}/Paving.png");
+        mPaving.mainTexture = pav != null ? pav : AssetDatabase.LoadAssetAtPath<Texture2D>(TexPath);
+        mPaving.mainTextureScale = pav != null ? new Vector2(50f / 6f, 30f / 6f) : new Vector2(50f / 8f, 30f / 8f);
+        var pavN = AssetDatabase.LoadAssetAtPath<Texture2D>($"{ArchTexDir}/Paving_n.png");
+        if (pav != null && pavN != null) { mPaving.SetTexture("_BumpMap", pavN); mPaving.SetFloat("_BumpScale", 0.7f); mPaving.EnableKeyword("_NORMALMAP"); }
         EditorUtility.SetDirty(mPaving);
         Block(plaza, "Paving_박석", mPaving, new Vector3(0f, -0.48f, 50f), new Vector3(50f, 0.5f, 30f), collider: false);
         Block(plaza, "Stage_비무대", mStone, new Vector3(0f, 0, 50f), new Vector3(11f, 1.0f, 11f));

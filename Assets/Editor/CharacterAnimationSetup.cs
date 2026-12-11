@@ -69,12 +69,16 @@ public static class CharacterAnimationSetup
         }
         else
         {
-            tree.AddChild(C("Jog_Fwd_Loop"), 4.5f);
-            tree.AddChild(C("Sprint_Loop"), 9f);
-            // 과속(기세·연속 도약)일 때: 상체를 숙이고 팔과 검을 뒤로 젖힌 경공 달리기 (Blender에서 만든 전용 동작)
+            // 걷기 (W): 칼을 낮게 든 걷기, 발이 땅에 멈춰 있는 속도 1.6 m/s (anim_author.py make_walk = MovementSettings.walkSpeed)
+            var walk = C("Sword_Walk_Loop") ?? C("Walk_Loop");
+            tree.AddChild(walk, 1.6f);
+            tree.AddChild(C("Jog_Fwd_Loop"), 5.5f);
+            // 전력질주 (Shift): 10.5 m/s
+            tree.AddChild(C("Sprint_Loop"), 10.5f);
+            // 과속(연속 도약·대시로 얻은 속도)일 때: 상체를 숙이고 팔과 검을 뒤로 젖힌 경공 달리기 (Blender에서 만든 전용 동작)
             var qg = C("Qinggong_Run_Loop");
-            if (qg != null) { tree.AddChild(qg, 12.5f); SetTimeScales(tree, 1f, 1.6f, 1.9f, 2.0f); }
-            else SetTimeScales(tree, 1f, 1.6f, 1.9f);
+            if (qg != null) { tree.AddChild(qg, 14f); SetTimeScales(tree, 1f, 1f, 1.6f, 1.9f, 2.0f); }
+            else SetTimeScales(tree, 1f, 1f, 1.6f, 1.9f);
         }
         loco.speedParameter = "LocoMul";
         loco.speedParameterActive = true;
@@ -109,6 +113,8 @@ public static class CharacterAnimationSetup
             // 공중 대시·벽 점프 = 앞으로 한 바퀴 공중제비 (몸을 뻗어 뛰어드는 장면부터 웅크려 돌아오는 장면까지)
             var flip = S("Flip", "Flip", 2.0f);
             Exit(flip, air, 0.88f, 0.12f);
+            // 더블 점프 = 제자리에서 앞으로 한 바퀴 덤블링 (anim_author.py Air_Flip)
+            if (C("Air_Flip") != null) { var df = S("DoubleFlip", "Air_Flip", 1.1f); Exit(df, air, 0.95f, 0.1f); }
             // 턱 오르기: 웅크렸다 밀어 올리는 도약 동작을 빠르게
             S("Mantle", "Takeoff", 1.6f);
             // 벽 달려 오르기: 발바닥을 벽에 평평하게 대고 번갈아 디딘다 (anim_author.py). 오르는 속도에 맞춰 재생해 발이 벽에 멈춰 있게
@@ -119,6 +125,8 @@ public static class CharacterAnimationSetup
                 climb.speedParameterActive = true;
             }
             else S("Climb", "Sprint_Loop", 1.35f);
+            // 벽에 붙어 버티기: 두 발끝을 벽에 딛고 한 손으로 벽을 짚는다 (멈추거나 내려갈 때)
+            if (C("Wall_Cling_Loop") != null) S("Cling", "Wall_Cling_Loop", 1f);
             // 착지: 낮은 곳은 짧게 무릎만 굽혔다 펴고, 높은 곳은 깊게 웅크렸다 일어선다
             var landSoft = S("LandSoft", "Land_Soft", 1.7f);
             Exit(landSoft, loco, 0.75f, 0.18f);

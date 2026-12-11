@@ -10,6 +10,8 @@ namespace Murim.Movement
         public bool jumpPressed;
         public bool jumpHeld;
         public bool dashPressed;
+        public bool sprint;           // Shift를 누르고 있음 = 전력질주 (아니면 걷기)
+        public bool qinggongPressed;  // Ctrl+스페이스 = 경공 도약
     }
 
     /// <summary>
@@ -49,18 +51,27 @@ namespace Murim.Movement
         /// <summary>과속 포함 최고 속도 한계</summary>
         public float MaxSpeed => RunSpeed * settings.maxSpeedMultiplier;
         public int ChainJumpCount { get; private set; }
-        /// <summary>땅에서 점프하기 전 웅크리는 중 (경공 도약 준비)</summary>
+        /// <summary>Ctrl+스페이스를 눌러 경공 도약 준비 동작 중</summary>
         public bool InJumpSquat => squatTimer > 0f;
-        /// <summary>준비 동작을 거친 도약 횟수 (자동 점검용)</summary>
+        /// <summary>경공 도약(Ctrl+스페이스) 횟수 (자동 점검용)</summary>
         public int SquatJumpCount { get; private set; }
         /// <summary>지금(또는 마지막) 도약 준비 시간 (초)</summary>
         public float SquatDuration { get; private set; }
-        /// <summary>경공 도약 중: 웅크렸다 박차 올라, 꼭대기에서 잠깐 머물고 천천히 내려온다</summary>
+        /// <summary>경공 도약으로 높이 솟는 중 (꼭대기에서 잠깐 머문다)</summary>
         public bool InQinggong => qinggong && State == MoveState.Airborne;
-        /// <summary>경공 도약 뒤 천천히 내려오는 중</summary>
-        public bool InQinggongFloat => InQinggong && velocity.y <= 0f;
-        public bool IsWallSliding => State == MoveState.WallClimb && climbTime >= settings.climbMaxTime;
-        public float ClimbBudget01 => settings.climbMaxTime <= 0f ? 0f : Mathf.Clamp01(1f - climbTime / settings.climbMaxTime);
+        /// <summary>높은 곳(주인공 키의 4배 이상)에서 천천히 내려오는 중</summary>
+        public bool InGlide => gliding && State == MoveState.Airborne && velocity.y <= 0f;
+        public bool InQinggongFloat => InGlide;
+        /// <summary>벽을 타고 내려가는 중</summary>
+        public bool IsWallSliding => State == MoveState.WallClimb && climbVy < -0.5f;
+        /// <summary>벽에 붙어 버티는 중 (오르지도 내려가지도 않음)</summary>
+        public bool IsClinging => State == MoveState.WallClimb && Mathf.Abs(climbVy) <= 0.5f;
+        public float ClimbBudget01 => 1f;   // 벽은 높이 제한이 없다
+        /// <summary>Shift 전력질주 중 (아니면 걷기)</summary>
+        public bool Sprinting => input.sprint;
+        public float WalkSpeed => settings.walkSpeed * SpeedMultiplier;
+        public int DoubleJumpCount { get; private set; }
+        public int DoubleJumpsLeft => doubleJumpsLeft;
         public LandingInfo LastLanding { get; private set; }
         public int WallClimbCount { get; private set; }
         public int DashCount { get; private set; }
@@ -78,8 +89,10 @@ namespace Murim.Movement
         public event Action<MoveState, MoveState> StateChanged;
         /// <summary>착지 순간 점프로 속도를 이어 감 (기세·스타일 판정용)</summary>
         public event Action ChainJumped;
-        /// <summary>땅에서 점프 키를 눌러 웅크리기 시작 (애니메이션이 경공 도약을 튼다)</summary>
+        /// <summary>Ctrl+스페이스로 웅크리기 시작 (애니메이션이 경공 도약을 튼다)</summary>
         public event Action JumpSquatStarted;
+        /// <summary>공중에서 한 번 더 뜀 (애니메이션이 덤블링을 튼다)</summary>
+        public event Action DoubleJumped;
         public event Action Respawned;
 
         const float WallNormalMaxY = 0.35f;
@@ -90,17 +103,18 @@ namespace Murim.Movement
         MoveInputFrame input;
         Vector3 moveDir;      // 카메라 기준 월드 입력 (길이 0~1)
 
+        float qinggongBufferTimer, glideCheckTimer, climbVy;
+        int doubleJumpsLeft;
+        bool gliding;
         float jumpBufferTimer, dashBufferTimer, coyoteTimer, dashTimer, dashCooldownTimer, regrabTimer, groundWallTimer, vaultTimer;
         int airDashesLeft;
         Vector3 dashDir;
         bool jumpCutAllowed;
-        float squatTimer, squatSpent, squatHeld, jumpCutGrace;
+        float squatTimer, jumpCutGrace;
         bool qinggong;
         bool chainCarry;   // 연속 도약으로 얻은 속도: 착지할 때까지 공중에서 깎이지 않는다 (이어 뛸수록 쌓인다)
 
-        float climbTime;
         Vector3 climbNormal, lastClimbNormal, lastWallPoint;
-        bool hasLastClimbNormal;
 
         Vector3 mantleFrom, mantleTo, mantleForward;
         float mantleT;
@@ -122,6 +136,7 @@ namespace Murim.Movement
             spawnPosition = transform.position;
             spawnRotation = transform.rotation;
             airDashesLeft = MaxAirDashes;
+            doubleJumpsLeft = settings.doubleJumpCount;
             BeginAir();
         }
 
@@ -155,9 +170,13 @@ namespace Murim.Movement
             else
             {
                 input.move = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
-                input.jumpPressed = Input.GetKeyDown(KeyCode.Space);
+                bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+                bool space = Input.GetKeyDown(KeyCode.Space);
+                input.qinggongPressed = space && ctrl;   // Ctrl+스페이스 = 경공 도약
+                input.jumpPressed = space && !ctrl;
                 input.jumpHeld = Input.GetKey(KeyCode.Space);
-                input.dashPressed = Input.GetKeyDown(KeyCode.LeftShift); // 우클릭은 궁극기·특수 기술용으로 비워 둔다
+                input.sprint = Input.GetKey(KeyCode.LeftShift);         // 누르고 있으면 전력질주
+                input.dashPressed = Input.GetKeyDown(KeyCode.LeftShift); // 공중에서 누르면 대시. 우클릭은 궁극기·특수 기술용으로 비워 둔다
                 if (Input.GetKeyDown(KeyCode.R)) Respawn();
             }
 
@@ -170,12 +189,14 @@ namespace Murim.Movement
             moveDir = Vector3.ClampMagnitude(f * input.move.y + r * input.move.x, 1f);
 
             if (input.jumpPressed) jumpBufferTimer = settings.jumpBufferTime;
-            if (input.dashPressed) dashBufferTimer = 0.1f;
+            if (input.qinggongPressed) qinggongBufferTimer = settings.jumpBufferTime;
+            if (input.dashPressed && State != MoveState.Grounded) dashBufferTimer = 0.1f;   // 땅에서 Shift는 전력질주
         }
 
         void TickTimers(float dt)
         {
             jumpBufferTimer -= dt;
+            qinggongBufferTimer -= dt;
             dashBufferTimer -= dt;
             coyoteTimer -= dt;
             dashCooldownTimer -= dt;
@@ -192,6 +213,7 @@ namespace Murim.Movement
         {
             Vector3 hv = Flat(velocity);
             float speed = hv.magnitude;
+            float targetSpeed = input.sprint ? RunSpeed : WalkSpeed;
 
             if (speed > RunSpeed && HasMoveInput)
             {
@@ -202,42 +224,39 @@ namespace Murim.Movement
             }
             else
             {
-                Vector3 target = moveDir * RunSpeed;
-                float rate = HasMoveInput ? settings.groundAcceleration : settings.groundDeceleration;
-                if (speed > RunSpeed) rate = settings.groundDeceleration;
+                // 걷기 ↔ 전력질주: Shift를 떼면 걷는 속도로 부드럽게 줄어든다
+                Vector3 target = moveDir * targetSpeed;
+                float rate = HasMoveInput && speed <= targetSpeed + 0.1f ? settings.groundAcceleration : settings.groundDeceleration;
                 hv = Vector3.MoveTowards(hv, target, rate * dt);
             }
             velocity = hv + Vector3.down * 2f;
 
-            // 경공 도약 준비: 웅크리는 시간이 끝나면 박차 오른다
+            // Ctrl+스페이스 경공 도약: 아주 짧게 웅크렸다가 높이 박차 오른다
             if (squatTimer > 0f)
             {
                 squatTimer -= dt;
-                squatSpent += dt;
-                if (input.jumpHeld) squatHeld += dt;
-                hv *= Mathf.Max(0f, 1f - 3f * dt); // 웅크리는 동안 조금 미끄러지듯 느려진다
-                velocity = hv + Vector3.down * 2f;
-                if (squatTimer <= 0f) { squatTimer = 0f; Jump(); return; }
+                if (squatTimer <= 0f) { squatTimer = 0f; QinggongJump(); return; }
             }
-            // 벽 쪽으로 점프하면 바로 벽타기
+            else if (qinggongBufferTimer > 0f)
+            {
+                qinggongBufferTimer = jumpBufferTimer = 0f;
+                SquatDuration = settings.jumpSquatTime;
+                if (SquatDuration <= 0f) { QinggongJump(); return; }
+                squatTimer = SquatDuration;
+                JumpSquatStarted?.Invoke();
+            }
+            // 스페이스: 바로 뛴다 (벽 쪽으로 뛰면 벽에 붙는다)
             else if (jumpBufferTimer > 0f)
             {
                 if (HasMoveInput && FacingWall(moveDir, out RaycastHit jh)) { jumpBufferTimer = 0f; BeginAir(); StartClimb(jh.normal); return; }
-                // 착지 순간의 연속 도약은 박자를 살려 바로, 그 밖에는 웅크렸다가
-                bool chain = Time.time - lastLandTime <= settings.chainJumpWindow;
-                float squat = speed > RunSpeed * 0.8f ? settings.jumpSquatTimeRunning : settings.jumpSquatTime;
-                if (chain || squat <= 0f) { Jump(); return; }
-                squatTimer = squat;
-                SquatDuration = squat;
-                squatSpent = squatHeld = 0f;
-                jumpBufferTimer = 0f;
-                JumpSquatStarted?.Invoke();
+                Jump();
+                return;
             }
 
             if (dashBufferTimer > 0f && settings.allowGroundDash && CanDash) { BeginAir(); StartDash(); return; }
 
-            // 벽 쪽으로 달리면 자동으로 벽타기
-            if (settings.autoClimbFromGround && HasMoveInput && FacingWall(moveDir, out RaycastHit wh))
+            // 벽 쪽으로 전력질주하면 그대로 벽을 달려 오른다 (걸어서 닿으면 멈춘다)
+            if (settings.autoClimbFromGround && HasMoveInput && input.sprint && speed > WalkSpeed * 1.3f && FacingWall(moveDir, out RaycastHit wh))
             {
                 groundWallTimer += dt;
                 if (groundWallTimer >= settings.groundClimbDelay) { BeginAir(); StartClimb(wh.normal); return; }
@@ -249,7 +268,7 @@ namespace Murim.Movement
 
             if (!cc.isGrounded)
             {
-                if (squatTimer > 0f) { squatTimer = 0f; Jump(); return; } // 웅크리다 발판을 벗어나면 그 자리에서 뛴다
+                if (squatTimer > 0f) { squatTimer = 0f; QinggongJump(); return; } // 웅크리다 발판을 벗어나면 그 자리에서 뛴다
                 SetState(MoveState.Airborne);
                 coyoteTimer = settings.coyoteTime;
                 velocity.y = 0f;
@@ -277,25 +296,64 @@ namespace Murim.Movement
                     ChainJumped?.Invoke();
                 }
             }
-            // 웅크렸다 박차면 경공 도약: 더 높이 오르고, 꼭대기 뒤로는 천천히 내려온다
-            qinggong = squatSpent > 0f;
-            velocity.y = Mathf.Sqrt(2f * settings.gravity * (qinggong ? settings.qinggongJumpHeight : settings.jumpHeight));
-            jumpBufferTimer = 0f;
-            coyoteTimer = 0f;
+            // 스페이스 점프는 위로만 (수평 속도는 건드리지 않는다)
+            Launch(settings.jumpHeight, false);
             jumpCutAllowed = true;
-            // 준비 동작 동안 키를 뗐어도 예전처럼 '그만큼 누른 짧은 점프'가 되게, 웅크린 시간만큼 짧은 점프 판정을 미룬다
-            jumpCutGrace = squatSpent > 0f && !input.jumpHeld ? squatHeld : 0f;
-            if (squatSpent > 0f) SquatJumpCount++;
-            squatSpent = squatHeld = 0f;
+        }
+
+        /// <summary>Ctrl+스페이스 경공 도약: 아주 높이 솟아 꼭대기에서 잠깐 머문다. 내려올 때는 높이에 따라 천천히</summary>
+        void QinggongJump()
+        {
+            Launch(settings.qinggongJumpHeight, true);
+            jumpCutAllowed = false;
+            SquatJumpCount++;
+        }
+
+        void Launch(float height, bool isQinggong)
+        {
+            qinggong = isQinggong;
+            gliding = false;
+            glideCheckTimer = 0f;
+            velocity.y = Mathf.Sqrt(2f * settings.gravity * height);
+            jumpBufferTimer = qinggongBufferTimer = 0f;
+            coyoteTimer = 0f;
+            jumpCutGrace = 0f;
             if (State == MoveState.Grounded) BeginAir();
             SetState(MoveState.Airborne);
+        }
+
+        /// <summary>더블 점프: 앞뒤로 밀지 않고 위로만 한 번 더 (덤블링 동작)</summary>
+        void DoubleJump()
+        {
+            doubleJumpsLeft--;
+            DoubleJumpCount++;
+            qinggong = false;
+            gliding = false;
+            glideCheckTimer = 0f;
+            velocity.y = Mathf.Sqrt(2f * settings.gravity * settings.doubleJumpHeight);
+            jumpBufferTimer = qinggongBufferTimer = 0f;
+            jumpCutAllowed = false;
+            DoubleJumped?.Invoke();
         }
 
         // ------------------------------------------------------------------ 공중
         void UpdateAirborne(float dt)
         {
-            if (jumpBufferTimer > 0f && coyoteTimer > 0f) Jump();
+            if (coyoteTimer > 0f && qinggongBufferTimer > 0f) QinggongJump();
+            else if (jumpBufferTimer > 0f && coyoteTimer > 0f) Jump();
+            else if ((jumpBufferTimer > 0f || qinggongBufferTimer > 0f) && doubleJumpsLeft > 0) DoubleJump();
             if (dashBufferTimer > 0f && CanDash) { StartDash(); return; }
+
+            // 내려오기 시작할 때 발밑이 주인공 키의 4배보다 높으면 천천히 내려온다 (더 낮으면 그냥 떨어진다)
+            if (!gliding && velocity.y <= 0f)
+            {
+                glideCheckTimer -= dt;
+                if (glideCheckTimer <= 0f)
+                {
+                    glideCheckTimer = 0.1f;
+                    if (HeightAboveGround() >= settings.glideMinHeight) gliding = true;
+                }
+            }
 
             Vector3 hv = Flat(velocity);
             if (HasMoveInput)
@@ -307,7 +365,8 @@ namespace Murim.Movement
                     hv = Vector3.MoveTowards(hv, moveDir.normalized * speed, settings.airAcceleration * dt);
                     hv = Vector3.ClampMagnitude(hv, chainCarry ? Mathf.Min(speed, MaxSpeed) : Mathf.Max(RunSpeed, speed - settings.airDrag * dt));
                 }
-                else hv = Vector3.MoveTowards(hv, moveDir * RunSpeed, settings.airAcceleration * dt);
+                // 걷다 뛰면 걷는 속도까지만, 전력질주 중이면 질주 속도까지 (공중에서 Shift를 떼도 갖고 있던 속도는 그대로)
+                else hv = Vector3.MoveTowards(hv, moveDir * Mathf.Max(input.sprint ? RunSpeed : WalkSpeed, speed), settings.airAcceleration * dt);
             }
             else hv = Vector3.MoveTowards(hv, Vector3.zero, settings.airDrag * dt);
             velocity.x = hv.x;
@@ -328,24 +387,22 @@ namespace Murim.Movement
             float g = settings.gravity;
             float maxFall = settings.maxFallSpeed;
             bool cut = jumpCutAllowed && !input.jumpHeld && jumpCutGrace <= 0f;
-            if (InQinggong)
-            {
-                // 경공 도약: 꼭대기 근처에서 잠깐 떠 머물고, 내려올 때는 천천히 (짧게 누르면 오르기만 짧아진다)
-                if (Mathf.Abs(velocity.y) < settings.qinggongApexSpeed) g *= settings.qinggongApexGravity;
-                else if (velocity.y < 0f) g *= settings.qinggongFallGravity;
-                else if (cut) g *= settings.jumpCutMultiplier;
-                if (velocity.y < 0f) maxFall = settings.qinggongMaxFallSpeed;
-            }
+            if (InQinggong && Mathf.Abs(velocity.y) < settings.qinggongApexSpeed) g *= settings.qinggongApexGravity; // 꼭대기에서 잠깐 떠 머문다
+            else if (gliding && velocity.y <= 0f) { g *= settings.glideGravity; maxFall = settings.glideMaxFallSpeed; }
             else if (velocity.y < 0f) g *= settings.fallGravityMultiplier;
             else if (cut) g *= settings.jumpCutMultiplier;
             jumpCutGrace -= dt;
-            velocity.y = Mathf.Max(velocity.y - g * dt, -maxFall);
+            // 빠르게 떨어지다 천천히 내려오기로 바뀌면 확 멈추지 않고 몇 분의 1초에 걸쳐 줄인다
+            if (velocity.y < -maxFall) velocity.y = Mathf.MoveTowards(velocity.y, -maxFall, 25f * dt);
+            else velocity.y = Mathf.Max(velocity.y - g * dt, -maxFall);
         }
 
         // ------------------------------------------------------------------ 대시
         void StartDash(Vector3? forcedDir = null)
         {
             chainCarry = false;
+            gliding = false;
+            glideCheckTimer = 0f;
             dashDir = forcedDir ?? (HasMoveInput ? moveDir.normalized : Flat(transform.forward).normalized);
             if (dashDir.sqrMagnitude < 0.01f) dashDir = transform.forward;
             dashTimer = settings.dashDuration;
@@ -384,18 +441,20 @@ namespace Murim.Movement
         void StartClimb(Vector3 wallNormal)
         {
             Vector3 n = Flat(wallNormal).normalized;
-            // 다른 벽이면 오르기 시간을 새로 준다 (같은 벽 반복은 미끄러짐만)
-            if (!hasLastClimbNormal || Vector3.Dot(n, lastClimbNormal) < 0.7f) climbTime = 0f;
             lastClimbNormal = n;
-            hasLastClimbNormal = true;
             climbNormal = n;
             groundWallTimer = 0f;
             jumpCutAllowed = false;
             if (settings.refreshDashOnWall) airDashesLeft = MaxAirDashes;
+            doubleJumpsLeft = settings.doubleJumpCount;
+            gliding = false;
             MarkWall();
             WallClimbCount++;
-            velocity = Vector3.zero;
-            transform.rotation = Quaternion.LookRotation(-n);
+            // 달려온 기세를 그대로 벽으로: 전력질주로 닿으면 그 힘으로 벽을 달려 오르고, 떨어지다 잡으면 조금 미끄러지다 멈춘다.
+            // 몸은 한 번에 돌리지 않고 UpdateClimb에서 벽 쪽으로 돌아간다
+            float run = State == MoveState.Grounded ? Mathf.Min(settings.climbSpeed, HorizontalSpeed * 0.75f) : 0f;
+            climbVy = Mathf.Clamp(Mathf.Max(velocity.y, run), -settings.climbDownSpeed * 2.5f, settings.climbSpeed * 1.3f);
+            velocity = Vector3.up * climbVy;
             SetState(MoveState.WallClimb);
 
             if (TryFindLedge(out Vector3 top)) StartMantle(top);
@@ -413,46 +472,32 @@ namespace Murim.Movement
                 return;
             }
 
+            // 벽에 붙어 버틴다: W(벽 쪽)는 오르기, S(벽 반대쪽)는 내려가기, 손을 떼면 그 자리에 멈춘다. 높이 제한 없음
             float towardWall = HasMoveInput ? Vector3.Dot(moveDir.normalized, -climbNormal) : 0f;
-            if (towardWall < -0.5f) { Detach(); return; } // 벽 반대쪽 입력 → 손을 놓는다
+            if ((towardWall > 0.3f || climbVy > 0.5f) && TryFindLedge(out Vector3 top)) { StartMantle(top); return; }
 
-            if (TryFindLedge(out Vector3 top)) { StartMantle(top); return; }
-
-            climbTime += dt;
-            float vy;
-            if (climbTime < settings.climbMaxTime && towardWall > 0.3f)
-            {
-                float t = climbTime / settings.climbMaxTime;
-                vy = settings.climbSpeed * Mathf.Lerp(1f, settings.climbEndSpeedRatio, t);
-            }
-            else vy = -settings.wallSlideSpeed;
+            float targetVy = towardWall > 0.3f ? settings.climbSpeed : towardWall < -0.3f ? -settings.climbDownSpeed : 0f;
+            climbVy = Mathf.MoveTowards(climbVy, targetVy, settings.climbAcceleration * dt);
 
             Vector3 lateral = Vector3.ProjectOnPlane(moveDir, climbNormal);
             lateral.y = 0f;
-            velocity = Vector3.up * vy + lateral * settings.climbLateralSpeed;
+            velocity = Vector3.up * climbVy + lateral * settings.climbLateralSpeed;
 
             CollisionFlags flags = cc.Move((velocity - climbNormal * 3f) * dt);
-            if ((flags & CollisionFlags.Above) != 0) velocity.y = Mathf.Min(velocity.y, 0f);
+            if ((flags & CollisionFlags.Above) != 0) climbVy = Mathf.Min(climbVy, 0f);
 
             if (!ProbeWall(-climbNormal, out RaycastHit hit))
             {
                 // 벽 끝 또는 모서리: 살짝 앞으로 튕겨 나간다
-                velocity = -climbNormal * 3f + Vector3.up * Mathf.Max(vy, 0f);
+                velocity = -climbNormal * 3f + Vector3.up * Mathf.Max(climbVy, 0f);
                 regrabTimer = 0.15f;
                 SetState(MoveState.Airborne);
                 return;
             }
             climbNormal = Flat(hit.normal).normalized;
-            transform.rotation = Quaternion.LookRotation(-climbNormal);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(-climbNormal), settings.climbTurnSpeed * dt);
 
-            if (cc.isGrounded && vy <= 0f) Land();
-        }
-
-        void Detach()
-        {
-            velocity = climbNormal * 2.5f + moveDir * 2f;
-            regrabTimer = settings.regrabDelay;
-            SetState(MoveState.Airborne);
+            if (cc.isGrounded && climbVy <= 0f && towardWall <= 0.3f) Land();
         }
 
         void WallJump()
@@ -539,7 +584,7 @@ namespace Murim.Movement
                 airTime = Time.time - airStartTime,
                 enhanced = wallRecent && fall >= settings.enhancedLandingMinFall,
                 dashedSinceWall = wallRecent && dashedSinceWall,
-                qinggong = qinggong,
+                qinggong = qinggong || gliding,
             };
             if (info.enhanced)
             {
@@ -561,8 +606,8 @@ namespace Murim.Movement
         void ResetAirResources()
         {
             airDashesLeft = MaxAirDashes;
-            climbTime = 0f;
-            hasLastClimbNormal = false;
+            doubleJumpsLeft = settings.doubleJumpCount;
+            gliding = false;
             jumpCutAllowed = false;
             vaultTimer = 0f;
             dashedSinceWall = false;
@@ -659,7 +704,7 @@ namespace Murim.Movement
         {
             if (next == State) return;
             if (State == MoveState.Grounded) squatTimer = 0f; // 대시·벽타기로 땅을 떠나면 도약 준비는 취소
-            if (next != MoveState.Airborne) qinggong = false;  // 착지·대시·벽타기·턱 오르기로 경공 도약은 끝
+            if (next != MoveState.Airborne) { qinggong = false; gliding = false; }  // 착지·대시·벽타기·턱 오르기로 경공 도약·천천히 내려오기는 끝
             if (next != MoveState.Airborne) chainCarry = false; // 연속 도약으로 얻은 속도 유지도 공중에서만
             MoveState prev = State;
             State = next;
@@ -709,6 +754,7 @@ namespace Murim.Movement
             velocity = new Vector3(velocity.x * 0.35f, -downSpeed, velocity.z * 0.35f);
             jumpCutAllowed = false;
             qinggong = false;
+            gliding = false;
             return true;
         }
 
@@ -722,7 +768,7 @@ namespace Murim.Movement
 
         public void ResetCounters()
         {
-            WallClimbCount = DashCount = EnhancedLandingCount = ComboCount = ChainJumpCount = SquatJumpCount = 0;
+            WallClimbCount = DashCount = EnhancedLandingCount = ComboCount = ChainJumpCount = SquatJumpCount = DoubleJumpCount = 0;
         }
 
         static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);

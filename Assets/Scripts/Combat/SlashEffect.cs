@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace Murim.Combat
 {
@@ -56,7 +56,7 @@ namespace Murim.Combat
                 float a = (start + arcDeg * u) * Mathf.Deg2Rad;
                 Vector3 d = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a));
                 // 가운데가 두툼하고 양 끝이 뾰족한 초승달 (고리는 고르게)
-                float body = ring ? 1f : Mathf.Pow(Mathf.Sin(Mathf.PI * u), 0.8f);
+                float body = ring ? 1f : Mathf.Pow(Mathf.Max(0f, Mathf.Sin(Mathf.PI * u)), 0.8f); // sin(π)는 아주 작은 음수 → 음수의 0.8제곱은 NaN이라 0으로 막는다
                 float thick = radius * (ring ? 0.28f : 0.42f) * body;
                 float outer = radius * (ring ? 1f : 0.96f + 0.04f * body);
                 verts[i * 4] = d * (outer - thick);
