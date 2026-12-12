@@ -384,8 +384,9 @@ namespace Murim.DebugTools
                     var seq = new System.Collections.Generic.List<string>();
                     int longFades = 0;
                     string last = anim.LastAttack; // 앞 시험에서 남은 이름은 세지 않는다 (첫 타는 기본 자세에서 시작해 길게 섞는 게 맞다)
+                    int stab0 = SwordFx.StabCount, bloom0 = SwordFx.BloomCount, taiji0 = SwordFx.TaijiCount, petal0 = SwordFx.PetalCount;
                     attackHeld = true;
-                    if (path == SwordPath.Hwasan) Burst("h_hwasan_flow", 40, 0.05f);
+                    if (path == SwordPath.Hwasan) Burst("h_hwasan_flow", 40, 0.05f); else Burst("m_mudang_flow", 36, 0.05f);
                     t = 0f;
                     while (t < (path == SwordPath.Hwasan ? 3.6f : 2.4f))
                     {
@@ -404,6 +405,12 @@ namespace Murim.DebugTools
                     bool loopOk = fi >= 0 && fi + 1 < seq.Count && seq[fi + 1] == loop1;
                     Check($"{(path == SwordPath.Hwasan ? "화산" : "무당")} 연환이 끊김 없이 이어짐 (마무리 뒤 1타는 이어지는 동작)",
                         loopOk && longFades == 0, $"{string.Join(">", seq).Replace("Atk_", "")}, 길게 섞은 전환 {longFades}번");
+                    if (path == SwordPath.Hwasan)
+                        Check("화산 = 찌르기 빛의 바늘 + 매화만개 (다섯 번 찌르고 매화가 핀다)", SwordFx.StabCount - stab0 >= 8 && SwordFx.BloomCount > bloom0 && SwordFx.PetalCount > petal0,
+                              $"바늘 {SwordFx.StabCount - stab0}개, 매화 {SwordFx.BloomCount - bloom0}번, 꽃잎 {SwordFx.PetalCount - petal0}장");
+                    else
+                        Check("무당 = 둥근 검기, 마무리 때 발밑에 태극", SwordFx.TaijiCount > taiji0 && SwordFx.StabCount == stab0,
+                              $"태극 {SwordFx.TaijiCount - taiji0}번, 바늘 {SwordFx.StabCount - stab0}개");
                     yield return new WaitForSeconds(0.8f);
                 }
             }

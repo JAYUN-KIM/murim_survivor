@@ -126,8 +126,9 @@ class Strike:
     """준비 자세 A(t0) → 판정 자세 B(th) → 끝 자세 C(t1). 손은 세 점을 지나는 원호를 가속·감속하며 지난다.
     판정 순간 속도가 가장 크다. line=True면 직선(찌르기)."""
 
-    def __init__(self, t0, th, t1, A, B, C, line=False):
+    def __init__(self, t0, th, t1, A, B, C, line=False, pw=1.6):
         self.t0, self.th, self.t1 = t0, th, t1
+        self.pw = pw   # 판정까지 빨라지는 정도: 클수록 준비에서 머물다 확 벤다 (화산), 작으면 처음부터 고르게 흐른다 (무당)
         self.A, self.B, self.C = A, B, C
         self.center = None if line else circle3(A["palm"], B["palm"], C["palm"])
         if self.center is not None:
@@ -157,7 +158,7 @@ class Strike:
             self.tip_ab = self._tip_path(A["tip"], B["tip"])
             self.tip_bc = self._tip_path(B["tip"], C["tip"])
         # 판정 순간에 속도가 이어지도록 뒤쪽 감속 지수를 고른다
-        v_left = self.fh * 1.6 / max(1e-4, th - t0)
+        v_left = self.fh * pw / max(1e-4, th - t0)
         self.q = min(4.0, max(1.2, v_left * (t1 - th) / max(1e-4, 1 - self.fh)))
 
     def _tip_path(self, a, b):
@@ -189,7 +190,7 @@ class Strike:
     def frac(self, t):
         if t <= self.th:
             s = (t - self.t0) / max(1e-4, self.th - self.t0)
-            return self.fh * s ** 1.6
+            return self.fh * s ** self.pw
         s = (t - self.th) / max(1e-4, self.t1 - self.th)
         return self.fh + (1 - self.fh) * (1 - (1 - min(s, 1.0)) ** self.q)
 
@@ -465,63 +466,86 @@ def basic():
     return out
 
 
+THRUST_HI = P_(-0.10, -0.46, 1.42, 0.05, -0.97, 0.22)     # 위로 겨눈 찌르기 (목)
+THRUST_LO = P_(-0.12, -0.46, 1.18, 0.02, -0.97, -0.22)    # 아래로 겨눈 찌르기 (배)
+THRUST_L = P_(-0.02, -0.46, 1.32, 0.26, -0.96, 0.04)      # 왼쪽으로 찌르기
+THRUST_R = P_(-0.26, -0.42, 1.32, -0.24, -0.96, 0.04)     # 오른쪽으로 찌르기
+HALF = P_(-0.22, -0.16, 1.26, 0.02, -0.99, 0.08)          # 찌른 칼을 반쯤 거둔 자리 (연속 찌르기 사이)
+FLICK_HI = P_(-0.30, -0.18, 1.66, 0.10, -0.20, 0.97)      # 짧게 세워 든 칼 (작게 튕겨 내려베기 준비)
+MID_L = P_(0.06, -0.34, 1.14, 0.55, -0.70, -0.45)         # 왼쪽 허리 앞에서 멈춘 칼 (크게 휘두르지 않는다)
+FLICK_LO = P_(0.10, -0.26, 1.02, 0.50, -0.60, -0.62)      # 왼쪽 아래 (작게 튕겨 올려베기 준비)
+FLICK_UP_END = P_(-0.34, -0.26, 1.62, -0.40, -0.45, 0.80) # 오른쪽 위에서 멈춘 칼
+BLOOM_END = P_(-0.40, -0.20, 1.10, -0.55, -0.60, -0.58)   # 매화만개 뒤 칼을 오른쪽 아래로 털어 냄
+
+
 def hwasan():
-    """화산 매화검법: 짧고 날카로운 4연격 + 휘돌아 두 번 베는 마무리 (한손검).
-    0.435초에 한 타, 판정 0.217초 (게임: swingTime 0.5 × 1.0 / 1.15)."""
+    """화산 매화검법 = 쾌검: 곧게 찌르고 짧게 튕겨 벤다. 크게 휘두르지 않고 칼끝이 직선으로 오가며 뚝뚝 끊어 친다.
+    찌르기 → 짧은 내려베기 → 두 번 찌르기 → 짧은 올려베기 → 매화만개(부채꼴로 다섯 번 찌르기, 마무리).
+    0.435초에 한 타, 판정 0.217초 (게임: swingTime 0.5 × 1.0 / 1.15). 마무리 0.609초, 판정 0.2초부터 0.0667초마다."""
     L, H = 0.4348, 0.2174
     out = []
-    # 1타: 오른 어깨 위로 칼을 감아 들었다가 왼쪽 아래로 사선 내려베기
+    # 1타: 칼을 오른 허리로 끌어당겼다가 오른발을 내딛으며 곧게 찌르기 (왼손은 뒤로 뻗어 균형)
     a = Attack("Atk_H1", L, H)
     a.pre = [(0.0, GUARD)]
-    a.strike = Strike(0.10, H, 0.30, HIGH_R, HIT_DOWN, LOW_L)
-    a.post = [(L, _settle(LOW_L)), (L + a.tail, GUARD)]
-    _std(a, L, 0.10, 0.30, 0, -28, 4, 32, lean=(IDLE_LEAN, -4, 8, 14), drop=(IDLE_DROP, 0.05, 0.08, 0.10))
-    a.off = [(0, OFF_FRONT), (0.10, V(0.14, -0.30, 1.30)), (0.30, OFF_BACK), (L + a.tail, OFF_FRONT)]
-    a.elbow = [(0, ELB_DOWN), (0.10, ELB_OUT), (H, ELB_DOWN), (0.30, ELB_LOW_IN), (L + a.tail, ELB_DOWN)]
-    a.stance = [(0, "ready"), (0.12, "ready"), (0.26, "step_r"), (L + a.tail, "step_r")]
-    out.append(a)
-    # 2타: 왼쪽 아래로 칼을 감아 낮췄다가 오른쪽 위로 거슬러 올려베기
-    a = Attack("Atk_H2", L, H)
-    a.pre = [(0.0, _settle(LOW_L))]
-    a.strike = Strike(0.10, H, 0.30, LOW_L2, HIT_UP, HIGH_R_END)
-    a.post = [(L, _settle(HIGH_R_END)), (L + a.tail, GUARD)]
-    _std(a, L, 0.10, 0.30, 30, 38, 0, -26, lean=(13, 14, 4, -5), drop=(0.08, 0.09, 0.05, 0.02))
-    a.off = [(0, OFF_BACK), (0.10, V(0.10, -0.30, 1.18)), (0.30, V(0.42, 0.12, 1.14)), (L + a.tail, OFF_FRONT)]
-    a.elbow = [(0, ELB_LOW_IN), (0.10, ELB_LOW_IN), (H, ELB_DOWN), (0.30, ELB_OUT), (L + a.tail, ELB_DOWN)]
-    a.stance = [(0, "step_r"), (0.14, "step_r"), (0.28, "ready"), (L + a.tail, "ready")]
-    out.append(a)
-    # 3타: 오른쪽으로 칼을 눕혀 끌었다가 가슴 높이로 가로베기
-    a = Attack("Atk_H3", L, H)
-    a.pre = [(0.0, _settle(HIGH_R_END))]
-    a.strike = Strike(0.11, H, 0.31, SIDE_R, HIT_SIDE, SIDE_L)
-    a.post = [(L, _settle(SIDE_L)), (L + a.tail, GUARD)]
-    _std(a, L, 0.11, 0.31, -24, -42, 2, 44, lean=(-4, 0, 6, 6), drop=(0.02, 0.04, 0.06, 0.06))
-    a.off = [(0, V(0.42, 0.12, 1.14)), (0.11, V(0.04, -0.32, 1.26)), (0.31, V(0.38, 0.28, 1.24)), (L + a.tail, OFF_FRONT)]
-    a.elbow = [(0, ELB_OUT), (0.11, ELB_OUT), (H, ELB_DOWN), (0.31, ELB_LOW_IN), (L + a.tail, ELB_DOWN)]
-    a.stance = [(0, "ready"), (L + a.tail, "ready")]
-    out.append(a)
-    # 4타: 칼을 오른 허리로 끌어당겼다가 오른발을 내딛으며 곧게 찌르기 (왼손은 뒤로 뻗어 균형)
-    a = Attack("Atk_H4", L, H)
-    a.pre = [(0.0, _settle(SIDE_L))]
-    a.strike = Strike(0.12, H, 0.29, DRAW, dict(palm=DRAW["palm"].lerp(THRUST["palm"], 0.75), tip=THRUST["tip"]), THRUST, line=True)
+    a.strike = Strike(0.11, H, 0.27, DRAW, dict(palm=DRAW["palm"].lerp(THRUST["palm"], 0.8), tip=THRUST["tip"]), THRUST, line=True, pw=2.2)
     a.post = [(L, _settle(THRUST, 0.97)), (L + a.tail, GUARD)]
-    _std(a, L, 0.12, 0.29, 42, -22, 6, 14, lean=(6, -2, 12, 18), drop=(0.06, 0.05, 0.11, 0.14))
-    a.B(0, sy=0).B(0.12, sy=0.04).B(H, sy=-0.04).B(0.29, sy=-0.07).B(L, sy=-0.06).B(L + a.tail, sy=0)
-    a.off = [(0, V(0.38, 0.28, 1.24)), (0.12, V(0.10, -0.30, 1.28)), (0.29, V(0.44, 0.34, 1.30)), (L + a.tail, OFF_FRONT)]
-    a.elbow = [(0, ELB_LOW_IN), (0.12, ELB_DOWN), (0.29, N(-0.2, 0.3, -1.0)), (L + a.tail, ELB_DOWN)]
-    a.stance = [(0, "ready"), (0.12, "ready"), (0.25, "lunge_r"), (L + a.tail, "lunge_r")]
+    _std(a, L, 0.11, 0.27, 0, -22, 6, 10, lean=(IDLE_LEAN, -2, 12, 16), drop=(IDLE_DROP, 0.05, 0.11, 0.13))
+    a.B(0, sy=0).B(0.11, sy=0.04).B(H, sy=-0.05).B(0.27, sy=-0.07).B(L, sy=-0.06).B(L + a.tail, sy=0)
+    a.off = [(0, OFF_FRONT), (0.11, V(0.10, -0.30, 1.28)), (0.27, V(0.44, 0.34, 1.30)), (L + a.tail, OFF_FRONT)]
+    a.elbow = [(0, ELB_DOWN), (0.11, ELB_DOWN), (0.27, N(-0.2, 0.3, -1.0)), (L + a.tail, ELB_DOWN)]
+    a.stance = [(0, "ready"), (0.10, "ready"), (0.23, "lunge_r"), (L + a.tail, "lunge_r")]
     out.append(a)
-    # 5타(마무리): 칼을 왼쪽으로 감아 모았다가, 몸이 한 바퀴 도는 동안(게임 코드가 돌림) 오른쪽으로 펼쳐 두 번 벤다
-    L5, H5 = 0.6087, 0.2557
-    a = Attack("Atk_H5", L5, H5, tail=0.32)
+    # 2타: 찌른 칼을 짧게 세웠다가 손목으로 튕겨 사선 내려베기 (허리 앞에서 딱 멈춘다)
+    a = Attack("Atk_H2", L, H)
     a.pre = [(0.0, _settle(THRUST, 0.97))]
-    a.strike = Strike(0.14, H5, 0.34, COIL_L, P_(-0.26, -0.44, 1.30, -0.35, -0.93, 0.08), OUT_R)
-    a.post = [(0.46, dict(palm=OUT_R["palm"] + V(0, 0, 0.04), tip=N(-0.76, -0.60, 0.22))), (L5, _settle(OUT_R)), (L5 + a.tail, GUARD)]
-    _std(a, L5, 0.14, 0.34, 14, 40, -4, -16, lean=(18, 4, 8, 10), drop=(0.13, 0.08, 0.10, 0.12), side=((0.34, -7), (L5, -5), (L5 + 0.32, 0)))
-    a.B(0, sy=-0.06).B(0.14, sy=-0.02).B(L5, sy=0)
-    a.off = [(0, V(0.44, 0.34, 1.30)), (0.14, V(0.18, -0.20, 1.24)), (0.34, OFF_SIDE), (L5, OFF_SIDE), (L5 + a.tail, OFF_FRONT)]
-    a.elbow = [(0, ELB_DOWN), (0.14, ELB_LOW_IN), (H5, ELB_DOWN), (0.34, N(-0.6, 0.3, -0.8)), (L5 + a.tail, ELB_DOWN)]
-    a.stance = [(0, "lunge_r"), (0.12, "lunge_r"), (0.30, "wide"), (L5 + a.tail, "wide")]
+    a.strike = Strike(0.12, H, 0.27, FLICK_HI, HIT_DOWN, MID_L, pw=2.2)
+    a.post = [(L, _settle(MID_L)), (L + a.tail, GUARD)]
+    _std(a, L, 0.12, 0.27, 10, -14, 4, 18, lean=(14, 4, 10, 12), drop=(0.11, 0.07, 0.09, 0.10))
+    a.off = [(0, V(0.44, 0.34, 1.30)), (0.12, V(0.14, -0.28, 1.30)), (0.27, OFF_BACK), (L + a.tail, OFF_FRONT)]
+    a.elbow = [(0, ELB_DOWN), (0.12, ELB_OUT), (H, ELB_DOWN), (0.27, ELB_LOW_IN), (L + a.tail, ELB_DOWN)]
+    a.stance = [(0, "lunge_r"), (L + a.tail, "lunge_r")]
+    out.append(a)
+    # 3타: 두 번 찌르기 — 목을 겨눠 찌르고, 반쯤 거뒀다가 배를 겨눠 다시 찌른다
+    H3b = 0.3392
+    a = Attack("Atk_H3", L, H)
+    a.pre = [(0.0, _settle(MID_L))]
+    a.strike = Strike(0.10, H, 0.25, DRAW, dict(palm=DRAW["palm"].lerp(THRUST_HI["palm"], 0.8), tip=THRUST_HI["tip"]), THRUST_HI, line=True, pw=2.2)
+    a.post = [(0.285, HALF), (H3b, THRUST_LO), (L, _settle(THRUST_LO, 0.97)), (L + a.tail, GUARD)]
+    _std(a, L, 0.10, 0.25, 16, -16, 4, 8, lean=(12, 0, 12, 16), drop=(0.10, 0.06, 0.11, 0.13))
+    a.B(0, sy=-0.03).B(0.10, sy=0.03).B(H, sy=-0.05).B(H3b, sy=-0.07).B(L + a.tail, sy=0)
+    a.off = [(0, OFF_BACK), (0.10, V(0.10, -0.30, 1.28)), (0.25, V(0.44, 0.34, 1.30)), (L + a.tail, OFF_FRONT)]
+    a.elbow = [(0, ELB_LOW_IN), (0.10, ELB_DOWN), (0.25, N(-0.2, 0.3, -1.0)), (L + a.tail, ELB_DOWN)]
+    a.stance = [(0, "lunge_r"), (L + a.tail, "lunge_r")]
+    out.append(a)
+    # 4타: 왼쪽 아래로 짧게 낮췄다가 튕겨 사선 올려베기 (오른쪽 위에서 딱 멈춘다)
+    a = Attack("Atk_H4", L, H)
+    a.pre = [(0.0, _settle(THRUST_LO, 0.97))]
+    a.strike = Strike(0.12, H, 0.27, FLICK_LO, HIT_UP, FLICK_UP_END, pw=2.2)
+    a.post = [(L, _settle(FLICK_UP_END)), (L + a.tail, GUARD)]
+    _std(a, L, 0.12, 0.27, 8, 20, 0, -18, lean=(14, 14, 6, 2), drop=(0.11, 0.11, 0.07, 0.05))
+    a.off = [(0, V(0.44, 0.34, 1.30)), (0.12, V(0.10, -0.30, 1.18)), (0.27, V(0.42, 0.12, 1.14)), (L + a.tail, OFF_FRONT)]
+    a.elbow = [(0, ELB_DOWN), (0.12, ELB_LOW_IN), (H, ELB_DOWN), (0.27, ELB_OUT), (L + a.tail, ELB_DOWN)]
+    a.stance = [(0, "lunge_r"), (0.12, "lunge_r"), (0.26, "ready"), (L + a.tail, "ready")]
+    out.append(a)
+    # 5타(마무리) 매화만개: 칼을 허리로 끌어당겼다가 크게 내딛으며 부채꼴로 다섯 번 찌른다 (2프레임마다 한 번, 사이에 반쯤 거둠)
+    L5, H5 = 0.6087, 0.2
+    a = Attack("Atk_H5", L5, H5, tail=0.32)
+    a.pre = [(0.0, _settle(FLICK_UP_END)), (0.08, DRAW)]
+    a.strike = Strike(0.12, H5, 0.2001, DRAW, dict(palm=DRAW["palm"].lerp(THRUST["palm"], 0.75), tip=THRUST["tip"]), THRUST, line=True, pw=2.0)
+    g = 2 / FPS
+    stabs = [THRUST_L, THRUST_HI, THRUST_R, THRUST_LO]
+    a.post = []
+    for n, st in enumerate(stabs):
+        a.post.append((H5 + g * n + g * 0.5, HALF))
+        a.post.append((H5 + g * (n + 1), st))
+    a.post += [(0.54, BLOOM_END), (L5, _settle(BLOOM_END, 0.98)), (L5 + a.tail, GUARD)]
+    a.B(0, yaw=-18, lean=2, drop=0.05).B(0.12, yaw=-24, lean=-2, drop=0.06).B(H5, yaw=6, lean=14, drop=0.13) \
+     .B(0.47, yaw=4, lean=17, drop=0.15).B(0.54, yaw=-10, lean=12, drop=0.13).B(L5, yaw=-10, lean=11, drop=0.12) \
+     .B(L5 + a.tail, yaw=0, lean=IDLE_LEAN, drop=IDLE_DROP)
+    a.B(0, sy=0).B(0.12, sy=0.05).B(H5, sy=-0.06).B(0.47, sy=-0.09).B(L5 + a.tail, sy=0)
+    a.off = [(0, V(0.42, 0.12, 1.14)), (0.12, V(0.10, -0.30, 1.28)), (H5, V(0.44, 0.34, 1.30)), (L5, V(0.44, 0.30, 1.26)), (L5 + a.tail, OFF_FRONT)]
+    a.elbow = [(0, ELB_OUT), (0.12, ELB_DOWN), (H5, N(-0.2, 0.3, -1.0)), (0.47, N(-0.2, 0.3, -1.0)), (L5 + a.tail, ELB_DOWN)]
+    a.stance = [(0, "ready"), (0.10, "ready"), (0.19, "lunge_r"), (L5 + a.tail, "lunge_r")]
     out.append(a)
     return out
 
@@ -562,51 +586,59 @@ def jongnam():
 
 
 def mudang():
-    """무당 태극검: 큰 원을 끊김 없이 그리는 4타가 순환 (마무리 뒤 1타로).
+    """무당 태극검 = 원: 칼이 늘 커다란 원을 그리며 멈추지 않는다. 몸통을 크게 돌려 왼쪽·오른쪽으로 번갈아 휘감는다 (8자).
+    가로 원 베기(오→왼) → 머리 위로 칼을 돌려 반대로 가로 원 베기(왼→오) → 아래로 원을 그려 올려베기 → 태극 마무리(몸이 돌며 큰 원).
     0.475초에 한 타, 판정 0.2375초 / 마무리 0.575초, 판정 0.259초 (게임: 0.5 × 0.95, 0.5 × 1.15)."""
     L, H = 0.475, 0.2375
     out = []
-    # 1타: 허리 높이로 오른쪽 뒤에서 왼쪽으로 크게 원을 그리는 가로베기
+    E = 1.15   # 판정까지 거의 고른 빠르기로 흐른다 (준비에서 멈추지 않는다)
+    # 1타: 허리 높이로 오른쪽 뒤에서 왼쪽 뒤까지 크게 원을 그리는 가로베기
     a = Attack("Atk_M1", L, H)
     side_r = P_(-0.54, 0.10, 1.20, -0.34, 0.94, 0.02)
+    end1 = P_(0.40, -0.02, 1.18, 0.92, 0.38, 0.02)
     a.pre = [(0.0, GUARD)]
-    a.strike = Strike(0.12, H, 0.36, side_r, P_(-0.10, -0.50, 1.20, 0.10, -0.99, 0.0), P_(0.22, -0.24, 1.16, 0.80, 0.60, 0.0))
-    a.post = [(L, _settle(P_(0.22, -0.24, 1.16, 0.78, 0.62, 0.06))), (L + a.tail, GUARD)]
-    _std(a, L, 0.12, 0.36, 0, -38, 0, 42, lean=(IDLE_LEAN, 2, 6, 4), drop=(IDLE_DROP, 0.07, 0.08, 0.08))
-    a.off = [(0, OFF_FRONT), (0.12, V(0.12, -0.30, 1.24)), (0.36, V(0.44, 0.16, 1.22)), (L + a.tail, OFF_FRONT)]
-    a.elbow = [(0, ELB_DOWN), (0.12, N(-0.8, 0.3, -0.5)), (H, ELB_DOWN), (0.36, ELB_LOW_IN), (L + a.tail, ELB_DOWN)]
-    a.stance = [(0, "ready"), (0.10, "ready"), (0.30, "step_l"), (L + a.tail, "step_l")]
+    a.strike = Strike(0.08, H, 0.40, side_r, P_(-0.10, -0.50, 1.20, 0.10, -0.99, 0.0), end1, pw=E)
+    a.post = [(L, end1), (L + a.tail, GUARD)]
+    _std(a, L, 0.08, 0.40, 0, -48, 0, 56, lean=(IDLE_LEAN, 2, 6, 4), drop=(IDLE_DROP, 0.09, 0.10, 0.10))
+    a.off = [(0, OFF_FRONT), (0.08, V(0.30, -0.10, 1.30)), (0.40, V(-0.10, 0.30, 1.30)), (L + a.tail, OFF_FRONT)]
+    a.elbow = [(0, ELB_DOWN), (0.08, N(-0.8, 0.3, -0.5)), (H, ELB_DOWN), (0.40, ELB_LOW_IN), (L + a.tail, ELB_DOWN)]
+    a.stance = [(0, "ready"), (0.08, "ready"), (0.30, "wide"), (L + a.tail, "wide")]
     out.append(a)
-    # 2타: 원을 이어 왼쪽 아래로 살짝 떨어졌다가 오른쪽 위로 크게 올려베기
+    # 2타: 왼쪽 뒤의 칼을 머리 위로 크게 돌려(운검) 넘기며 반대로 왼쪽에서 오른쪽 뒤까지 가로 원 베기
     a = Attack("Atk_M2", L, H)
-    a.pre = [(0.0, _settle(P_(0.22, -0.24, 1.16, 0.78, 0.62, 0.06)))]
-    a.strike = Strike(0.10, H, 0.36, P_(0.18, -0.16, 1.08, 0.70, 0.70, -0.14), P_(-0.12, -0.46, 1.38, -0.26, -0.92, 0.30), HIGH_R_END)
-    a.post = [(L, _settle(HIGH_R_END)), (L + a.tail, GUARD)]
-    _std(a, L, 0.10, 0.36, 39, 42, 0, -30, lean=(4, 6, 2, -5), drop=(0.07, 0.09, 0.05, 0.02))
-    a.off = [(0, V(0.44, 0.16, 1.22)), (0.10, V(0.10, -0.28, 1.18)), (0.36, V(0.42, 0.08, 1.12)), (L + a.tail, OFF_FRONT)]
-    a.elbow = [(0, ELB_LOW_IN), (0.1, ELB_LOW_IN), (H, ELB_DOWN), (0.36, ELB_OUT), (L + a.tail, ELB_DOWN)]
-    a.stance = [(0, "step_l"), (0.12, "step_l"), (0.32, "ready"), (L + a.tail, "ready")]
+    over = P_(-0.04, -0.04, 1.80, 0.72, 0.30, 0.62)
+    start2 = P_(0.40, -0.14, 1.42, 0.86, -0.34, 0.38)
+    end2 = P_(-0.52, 0.04, 1.36, -0.88, 0.44, 0.14)
+    a.pre = [(0.0, end1), (0.06, over)]
+    a.strike = Strike(0.11, H, 0.40, start2, P_(-0.08, -0.50, 1.34, -0.10, -0.99, 0.05), end2, pw=E)
+    a.post = [(L, end2), (L + a.tail, GUARD)]
+    _std(a, L, 0.11, 0.40, 50, 52, 0, -54, lean=(4, 0, 4, 2), drop=(0.09, 0.08, 0.09, 0.08))
+    a.off = [(0, V(-0.10, 0.30, 1.30)), (0.06, V(0.20, 0.10, 1.50)), (0.40, V(0.50, 0.10, 1.30)), (L + a.tail, OFF_FRONT)]
+    a.elbow = [(0, ELB_LOW_IN), (0.06, ELB_OUT), (H, ELB_DOWN), (0.40, ELB_OUT), (L + a.tail, ELB_DOWN)]
+    a.stance = [(0, "wide"), (0.12, "wide"), (0.34, "ready"), (L + a.tail, "ready")]
     out.append(a)
-    # 3타: 오른쪽 위에서 원을 그리며 왼쪽 아래로 사선 내려베기
+    # 3타: 오른쪽 뒤의 칼을 아래로 원을 그려 떨어뜨렸다가 앞에서 왼쪽 위로 크게 올려베기
     a = Attack("Atk_M3", L, H)
-    a.pre = [(0.0, _settle(HIGH_R_END))]
-    a.strike = Strike(0.10, H, 0.36, HIGH_R, HIT_DOWN, LOW_L)
-    a.post = [(L, _settle(LOW_L)), (L + a.tail, GUARD)]
-    _std(a, L, 0.10, 0.36, -28, -30, 2, 30, lean=(-4, -4, 6, 12), drop=(0.02, 0.03, 0.07, 0.09))
-    a.off = [(0, V(0.42, 0.08, 1.12)), (0.10, V(0.14, -0.32, 1.28)), (0.36, OFF_BACK), (L + a.tail, OFF_FRONT)]
-    a.elbow = [(0, ELB_OUT), (0.1, ELB_OUT), (H, ELB_DOWN), (0.36, ELB_LOW_IN), (L + a.tail, ELB_DOWN)]
-    a.stance = [(0, "ready"), (0.12, "ready"), (0.32, "step_r"), (L + a.tail, "step_r")]
+    low3 = P_(-0.48, -0.04, 1.00, -0.62, 0.56, -0.56)
+    end3 = P_(0.26, -0.22, 1.66, 0.58, -0.30, 0.76)
+    a.pre = [(0.0, end2)]
+    a.strike = Strike(0.07, H, 0.40, low3, P_(-0.06, -0.48, 1.26, 0.0, -0.95, 0.30), end3, pw=E)
+    a.post = [(L, end3), (L + a.tail, GUARD)]
+    _std(a, L, 0.07, 0.40, -50, -40, 0, 30, lean=(2, 10, 6, -4), drop=(0.08, 0.13, 0.09, 0.04))
+    a.off = [(0, V(0.50, 0.10, 1.30)), (0.07, V(0.40, -0.10, 1.20)), (0.40, V(0.30, 0.26, 1.10)), (L + a.tail, OFF_FRONT)]
+    a.elbow = [(0, ELB_OUT), (0.07, ELB_DOWN), (H, ELB_DOWN), (0.40, N(0.2, 0.2, -1.0)), (L + a.tail, ELB_DOWN)]
+    a.stance = [(0, "ready"), (0.07, "ready"), (0.30, "step_l"), (L + a.tail, "step_l")]
     out.append(a)
-    # 4타(마무리): 칼을 왼쪽으로 감아 올렸다가, 몸이 도는 동안(게임 코드가 돌림) 오른쪽 높이 펼쳐 원을 그린다
+    # 4타(마무리) 태극: 왼쪽 위의 칼을 감아 모았다가, 몸이 도는 동안(게임 코드가 돌림) 오른쪽 높이 펼쳐 큰 원을 그린다
     L4, H4 = 0.575, 0.2588
     a = Attack("Atk_M4", L4, H4, tail=0.32)
-    a.pre = [(0.0, _settle(LOW_L))]
-    a.strike = Strike(0.14, H4, 0.33, P_(0.16, -0.10, 1.36, 0.84, 0.50, 0.20), P_(-0.24, -0.44, 1.44, -0.30, -0.94, 0.14), P_(-0.58, -0.22, 1.50, -0.74, -0.64, 0.22))
+    a.pre = [(0.0, end3)]
+    a.strike = Strike(0.10, H4, 0.40, P_(0.16, -0.10, 1.36, 0.84, 0.50, 0.20), P_(-0.24, -0.44, 1.44, -0.30, -0.94, 0.14), P_(-0.58, -0.22, 1.50, -0.74, -0.64, 0.22), pw=E)
     a.post = [(L4, _settle(P_(-0.56, -0.24, 1.48, -0.68, -0.70, 0.24))), (L4 + a.tail, GUARD)]
-    _std(a, L4, 0.14, 0.33, 28, 42, -4, -14, lean=(11, 2, 4, 6), drop=(0.08, 0.05, 0.06, 0.08), side=((0.33, -6), (L4, -4), (L4 + 0.32, 0)))
-    a.off = [(0, OFF_BACK), (0.14, V(0.20, -0.18, 1.30)), (0.33, OFF_SIDE), (L4, OFF_SIDE), (L4 + a.tail, OFF_FRONT)]
-    a.elbow = [(0, ELB_LOW_IN), (0.14, ELB_LOW_IN), (H4, ELB_DOWN), (0.33, N(-0.6, 0.3, -0.8)), (L4 + a.tail, ELB_DOWN)]
-    a.stance = [(0, "step_r"), (0.14, "step_r"), (0.36, "ready"), (L4 + a.tail, "ready")]
+    _std(a, L4, 0.10, 0.40, 30, 46, -4, -20, lean=(-4, 2, 4, 6), drop=(0.04, 0.07, 0.08, 0.10), side=((0.40, -6), (L4, -4), (L4 + 0.32, 0)))
+    a.off = [(0, V(0.30, 0.26, 1.10)), (0.10, V(0.20, -0.18, 1.30)), (0.40, OFF_SIDE), (L4, OFF_SIDE), (L4 + a.tail, OFF_FRONT)]
+    a.elbow = [(0, N(0.2, 0.2, -1.0)), (0.10, ELB_LOW_IN), (H4, ELB_DOWN), (0.40, N(-0.6, 0.3, -0.8)), (L4 + a.tail, ELB_DOWN)]
+    a.stance = [(0, "step_l"), (0.10, "step_l"), (0.36, "wide"), (L4 + a.tail, "wide")]
     out.append(a)
     return out
 
@@ -660,7 +692,7 @@ def make_sword_actions(arm, out_dir):
     for att in Bc + H + J + M + loops:
         act = bake_attack(arm, att)
         length = (act.frame_end - 1) / FPS
-        spin = att.name in ("Atk_B3", "Atk_H5", "Atk_M4")
+        spin = att.name in ("Atk_B3", "Atk_M4")
         lines.append(f"{att.name} {length:.4f} {att.hit / length:.4f} {int(spin)}")
         print(f"[sword_author] {att.name}: {length:.2f}s, 판정 {att.hit:.3f}s")
     rep = os.path.join(out_dir, "Resources", "AttackClips.txt")

@@ -1,4 +1,4 @@
-using Murim.Movement;
+﻿using Murim.Movement;
 using UnityEngine;
 
 namespace Murim.CameraRig
@@ -6,6 +6,7 @@ namespace Murim.CameraRig
     /// <summary>
     /// 아주 높은 곳에서 떨어지거나 높이 솟을 때 화면 가장자리에 바람 줄기(속도선)가 스치고 시야가 넓어진다.
     /// 세기는 위아래 빠르기와 발밑까지 높이로 정한다: 땅이 가까워지면 사라진다.
+    /// 땅에서 전력질주할 때도 시야가 조금 넓어지고 옅은 바람 줄기가 스친다 (빠를수록 짙게, 과속이면 더).
     /// </summary>
     public class FallWindFx : MonoBehaviour
     {
@@ -16,10 +17,15 @@ namespace Murim.CameraRig
         [Tooltip("이 높이만큼 더 높으면 가장 세게")] public float heightRange = 9f;
         [Tooltip("가장 셀 때 넓어지는 시야각 (도)")] public float fovKick = 9f;
         [Tooltip("바람 줄기 수")] public int streaks = 34;
+        [Tooltip("전력질주: 질주 속도의 이 비율부터 바람이 인다")] public float sprintStart = 0.8f;
+        [Tooltip("전력질주: 땅에서 가장 셀 때 바람 세기 (과속이면 여기까지)")] public float sprintMax = 0.5f;
+        [Tooltip("전력질주: 질주 속도일 때 넓어지는 시야각 (도). 과속이면 더")] public float sprintFov = 6f;
 
         /// <summary>지금 바람 세기 0~1 (카메라 시야각·자동 점검용)</summary>
         public static float Intensity { get; private set; }
-        public static float FovKick => active != null ? Intensity * active.fovKick : 0f;
+        public static float FovKick => active != null ? Intensity * active.fovKick + Mathf.Min(1f, SprintAmount) * active.sprintFov : 0f;   // 과속 때 넓어지는 시야는 카메라가 따로 더한다
+        /// <summary>땅 위 전력질주 정도 (0 = 걷기, 1 = 질주 속도, 과속이면 1.5까지)</summary>
+        public static float SprintAmount { get; private set; }
         /// <summary>바람 줄기가 한 번이라도 보였나 (자동 점검용)</summary>
         public static float MaxIntensitySeen { get; set; }
 
@@ -54,6 +60,12 @@ namespace Murim.CameraRig
                 float hi = Mathf.Clamp01((heightCache - heightStart) / heightRange);
                 target = sp * hi;
             }
+            // 전력질주: 질주 속도에 가까울수록 시야가 넓어지고 옅은 바람 줄기
+            float run = Mathf.Max(1f, motor.settings.runSpeed);
+            float hs = motor.State == PlayerMotor.MoveState.Grounded || motor.State == PlayerMotor.MoveState.Airborne ? motor.HorizontalSpeed : 0f;
+            float sprintTarget = Mathf.Clamp((hs / run - sprintStart) / (1f - sprintStart), 0f, 1.5f);
+            SprintAmount = Mathf.Lerp(SprintAmount, sprintTarget, 1f - Mathf.Exp(-(sprintTarget > SprintAmount ? 4f : 6f) * dt));
+            target = Mathf.Max(target, Mathf.Min(sprintMax, SprintAmount * sprintMax * 0.75f));
             // 들어올 때는 빠르게, 사라질 때는 조금 천천히
             float k = 1f - Mathf.Exp(-(target > Intensity ? 10f : 6f) * dt);
             Intensity = Mathf.Lerp(Intensity, target, k);

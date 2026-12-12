@@ -20,8 +20,8 @@ namespace Murim.Combat
         [Tooltip("하얀 심이 남아 있는 시간 (초)")] public float coreLife = 0.11f;
         [Tooltip("칼끝이 이 속도(m/s)보다 빠를 때만 그린다")] public float minTipSpeed = 3.5f;
         [Tooltip("프레임 사이를 몇 조각으로 메울지")] public int subdivide = 4;
-        [Tooltip("칼끝 1m 지날 때마다 튀는 불티 수")] public float embersPerMeter = 9f;
-        [Tooltip("칼끝을 비추는 빛의 세기")] public float flashIntensity = 2.2f;
+        [Tooltip("칼끝 1m 지날 때마다 튀는 불티 수")] public float embersPerMeter = 4f;
+        [Tooltip("칼끝을 비추는 빛의 세기")] public float flashIntensity = 1.6f;
         public Color color = new Color(0.75f, 0.9f, 1f, 1f);
 
         struct Sample { public Vector3 a, b; public float t; }

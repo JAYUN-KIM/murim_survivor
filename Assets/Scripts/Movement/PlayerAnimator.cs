@@ -87,8 +87,8 @@ namespace Murim.Movement
 
         // 검 동작 완급: 같은 빠르기로 돌리지 않고, 준비는 느리게 → 베는 순간 확 빠르게 → 지나간 뒤 부드럽게 늦춘다.
         // 판정 시각까지 동작이 나아가는 양은 같아서 칼이 가장 빠른 순간은 그대로 판정 시각에 온다.
-        bool warping;
-        float warpBase, warpHit, warpT;
+        bool warping, warpMulti;
+        float warpBase, warpHit, warpT, warpWindup;
         [Tooltip("검 동작 준비(처음) 빠르기 배율. 판정 순간까지 점점 빨라져 3 - 2×이 값이 된다 (평균 1)")] [Range(0.3f, 1f)] public float swingWindupSpeed = 0.6f;
         [Tooltip("벤 뒤 칼이 지나가는 빠르기가 줄어드는 시간 (초)")] public float swingFollowTime = 0.07f;
         /// <summary>지금 검 동작 재생 빠르기 (자동 점검용)</summary>
@@ -100,12 +100,13 @@ namespace Murim.Movement
         /// <summary>판정 시각까지는 a + b·u² (평균 1, 끝이 가장 빠름), 지난 뒤는 빠르게 줄어 반 빠르기로</summary>
         float WarpMul(float t)
         {
-            float a = swingWindupSpeed, b = 3f * (1f - a);
+            float a = warpWindup, b = 3f * (1f - a);
             if (t < warpHit)
             {
                 float u = t / Mathf.Max(1e-3f, warpHit);
                 return a + b * u * u;
             }
+            if (warpMulti) return 1f;   // 여러 번 찌르기·베기: 첫 판정 뒤로는 설계한 빠르기 그대로 (뒤 판정 시각이 맞게)
             float peak = a + b, rest = 0.5f;
             return rest + (peak - rest) * Mathf.Exp(-(t - warpHit) / Mathf.Max(0.01f, swingFollowTime));
         }
@@ -248,6 +249,9 @@ namespace Murim.Movement
                 speed = Mathf.Max(speed, 0.6f);
                 warping = true;
                 warpBase = speed;
+                // 문파마다 완급이 다르다: 화산은 준비에서 머물다 번개처럼, 종남은 무겁게 들었다 내리치고, 무당은 거의 고르게 흐른다
+                warpWindup = clip.StartsWith("Atk_H") ? 0.5f : clip.StartsWith("Atk_J") ? 0.45f : clip.StartsWith("Atk_M") ? 0.85f : swingWindupSpeed;
+                warpMulti = combat != null && combat.CurrentHits > 1;
                 warpHit = hitSec;
                 warpT = 0f;
                 SwingStartSpeed = speed * WarpMul(0f);
@@ -296,7 +300,8 @@ namespace Murim.Movement
                 float v = warpBase * WarpMul(warpT);
                 SwingPeakSpeed = Mathf.Max(SwingPeakSpeed, v);
                 SetAttackSpeed(v);
-                if (warpT > warpHit + 6f * swingFollowTime) warping = false;   // 이후로는 반 빠르기 그대로 마무리 자세로
+                if (warpT > warpHit + 6f * swingFollowTime && !warpMulti) warping = false;
+                if (warpMulti && warpT > warpHit + 1f) warping = false;   // 이후로는 반 빠르기 그대로 마무리 자세로
             }
             // 온몸 베기 비중: 땅에 서서 휘두를 때만. 달리면 다리는 달리기 그대로
             if (animator.layerCount > FullLayer)

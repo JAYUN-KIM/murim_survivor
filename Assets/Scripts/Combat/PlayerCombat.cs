@@ -44,6 +44,8 @@ namespace Murim.Combat
         /// <summary>지금 휘두르는 타 (1부터). 쉬는 중이면 0</summary>
         public int CurrentStep => swinging ? curIndex + 1 : 0;
         public int ComboLength => swings.Length;
+        /// <summary>지금 휘두르는 타가 몇 번 맞히나 (동작 재생 빠르기를 맞출 때)</summary>
+        public int CurrentHits => swinging ? cur.hits : 1;
         public bool IsSwinging => swinging;
         /// <summary>무당 흐름: 끊지 않고 이어 벤 수 (속도·피해 +6%씩)</summary>
         public int Flow { get; private set; }
@@ -60,13 +62,16 @@ namespace Murim.Combat
         struct Swing
         {
             public float arc, range, damage, time, hitAt, knockback;
+            public float gap;     // 한 번 휘두를 때 여러 번 맞힐 때 판정 사이 (휘두르는 시간 대비)
+            public bool thrust;   // 찌르기: 부채꼴이 좁고 길며, 초승달 대신 빛의 바늘이 뻗는다
             public string anim;   // 애니메이터 상태: Slash1~3(기본) 또는 Atk_*(Mixamo 문파 검법)
             public bool spin;     // 몸을 한 바퀴 돌리는 원형 베기
             public int hits;      // 한 번 휘두를 때 맞히는 횟수
         }
 
-        static Swing S(string anim, float arc, float dmg, float time = 1f, float range = 1f, float kb = 1f, bool spin = false, int hits = 1, float hitAt = 0.35f)
-            => new Swing { anim = anim, arc = arc, damage = dmg, time = time, range = range, knockback = kb, spin = spin, hits = hits, hitAt = hitAt };
+        static Swing S(string anim, float arc, float dmg, float time = 1f, float range = 1f, float kb = 1f, bool spin = false, int hits = 1, float hitAt = 0.35f,
+                       float gap = 0.28f, bool thrust = false)
+            => new Swing { anim = anim, arc = arc, damage = dmg, time = time, range = range, knockback = kb, spin = spin, hits = hits, hitAt = hitAt, gap = gap, thrust = thrust };
 
         static readonly Swing[] BaseCombo =
         {
@@ -74,15 +79,18 @@ namespace Murim.Combat
             S("Atk_B2", 140f, 1.1f, hitAt: 0.46f),
             S("Atk_B3", 360f, 1.8f, time: 1.45f, range: 1.15f, kb: 2.6f, spin: true, hitAt: 0.42f),
         };
-        // 화산 매화검법: 짧고 날카로운 4타 + 휘돌아 2연속 베기 (한손검)
+        // 화산 매화검법 = 쾌검: 곧게 찌르고 짧게 튕겨 벤다 (한손검). 찌르기는 좁고 멀리 닿는다.
+        // 찌르기 → 짧은 내려베기 → 두 번 찌르기 → 짧은 올려베기 → 매화만개(부채꼴로 다섯 번 찌르기)
         static readonly Swing[] HwasanCombo =
         {
-            S("Atk_H1", 110f, 0.9f, hitAt: 0.5f),
-            S("Atk_H2", 120f, 0.9f, hitAt: 0.5f),
-            S("Atk_H3", 120f, 0.95f, hitAt: 0.5f),
-            S("Atk_H4", 140f, 1.0f, hitAt: 0.5f),
-            S("Atk_H5", 360f, 1.2f, time: 1.4f, range: 1.1f, kb: 2f, spin: true, hits: 2, hitAt: 0.42f),
+            S("Atk_H1", 50f, 1.0f, range: 1.25f, kb: 1.2f, hitAt: 0.5f, thrust: true),
+            S("Atk_H2", 110f, 0.9f, hitAt: 0.5f),
+            S("Atk_H3", 50f, 0.8f, range: 1.25f, kb: 1f, hits: 2, hitAt: 0.5f, gap: 0.28f, thrust: true),
+            S("Atk_H4", 120f, 0.95f, hitAt: 0.5f),
+            S("Atk_H5", 80f, 0.75f, time: 1.4f, range: 1.35f, kb: 1.6f, hits: 5, hitAt: 0.3286f, gap: 0.1095f, thrust: true),
         };
+        // 매화만개 다섯 번 찌르기의 방향 (가운데 → 왼쪽 → 위 → 오른쪽 → 아래; 좌우 도, 위아래 도)
+        static readonly Vector2[] BloomStabs = { new Vector2(0f, 0f), new Vector2(-13f, 0f), new Vector2(0f, 9f), new Vector2(13f, 0f), new Vector2(0f, -9f) };
         // 종남 천하삼십육검: 양손으로 무겁게, 마무리는 내려찍어 충격파 (몸은 돌지 않고 사방이 맞는다)
         static readonly Swing[] JongnamCombo =
         {
@@ -120,7 +128,6 @@ namespace Murim.Combat
 
         static readonly Color BaseColor = new Color(0.85f, 0.92f, 1f, 0.9f);
         static readonly Color PetalColor = new Color(1f, 0.6f, 0.75f, 0.9f);
-        static readonly Color QiColor = new Color(0.55f, 1f, 0.75f, 0.9f);
         static readonly Color BurstColor = new Color(1f, 0.8f, 0.35f, 0.95f);
         static readonly Color CutColor = new Color(1f, 0.97f, 0.92f, 1f);
 
@@ -272,7 +279,7 @@ namespace Murim.Combat
             if (queued || held) StartSwing(nextIndex, chained: comboTimer > 0f);
         }
 
-        float HitTime(int k) => swingDuration * (cur.hitAt + 0.28f * k);
+        float HitTime(int k) => swingDuration * (cur.hitAt + cur.gap * k);
 
         void StartSwing(int index, bool chained)
         {
@@ -408,12 +415,13 @@ namespace Murim.Combat
                     Vector3 at = e.Position + Vector3.up * 1.05f + (toMe.sqrMagnitude > 0.01f ? toMe.normalized * 0.35f : Vector3.zero);
                     Vector3 sparkDir = cur.spin ? Vector3.Cross(Vector3.up, -toMe).normalized : swingDir;
                     HitFeel.Spark(at, sparkDir, PathColor, w, !e.Alive);
+                    if (Path == SwordPath.Hwasan && cuts < 3) SwordFx.Petals(at, sparkDir, e.Alive ? 4 : 9, PathColor);
                     // 벤 자리: 칼날 면을 따라 적 몸을 가로지르는 짧고 하얀 칼자국
-                    if (cuts++ < 4)
+                    if (!cur.thrust && cuts++ < 4)
                     {
                         Vector3 toE = -toMe.normalized;
                         float cutRoll = cur.spin ? SlashEffect.RollFor(toE, sparkDir) : roll;
-                        SlashEffect.Spawn(e.Position + Vector3.up * 1.0f - toE * 0.55f, toE, 0.75f, 80f, CutColor, Glow, 0.09f, cutRoll);
+                        SlashEffect.Spawn(e.Position + Vector3.up * 1.0f - toE * 0.55f, toE, 0.75f, 80f, CutColor, Glow, 0.09f, cutRoll, sparkDir);
                     }
                     anyKill |= !e.Alive;
                 }
@@ -421,7 +429,7 @@ namespace Murim.Combat
                 // 마무리 첫 타: 카메라가 앞으로 훅 들어갔다 빠진다 (느린 화면은 쓰지 않는다 — 사용자 요청)
                 if (isLast && k == 0) HitFeel.CameraPunch(Path == SwordPath.Jongnam ? 0.55f : 0.35f);
             }
-            SlashEffect.Spawn(Chest + Vector3.up * (k * 0.15f), swingDir, range, arc, PathColor, Glow, cur.spin ? 0.24f : 0.16f, Mathf.Clamp(roll, -55f, 55f)); // 큰 초승달은 너무 세우면 땅에 묻힌다
+            SwingFx(k, range, arc, roll, sweep);
 
             // 매화낙영: 맞은 적을 확률로 한 번 더
             int petal = Level(SkillId.HwasanPetal);
@@ -460,12 +468,45 @@ namespace Murim.Combat
             }
         }
 
+        /// <summary>
+        /// 문파마다 다른 검기: 화산 찌르기는 칼끝에서 곧게 뻗는 빛의 바늘(매화만개는 마지막에 매화가 핀다),
+        /// 베기는 칼이 지나간 면에 그어지는 초승달 (무당은 넓고 오래, 종남은 두툼하게). 무당 마무리는 발밑에 태극.
+        /// </summary>
+        void SwingFx(int k, float range, float arc, float roll, Vector3 sweep)
+        {
+            Color col = PathColor;
+            if (cur.thrust)
+            {
+                Vector3 d = swingDir;
+                if (isLast && Path == SwordPath.Hwasan)
+                {
+                    var o = BloomStabs[Mathf.Clamp(k, 0, BloomStabs.Length - 1)];
+                    d = Quaternion.AngleAxis(o.x, Vector3.up) * swingDir;
+                    d = Quaternion.AngleAxis(-o.y, Vector3.Cross(Vector3.up, d)) * d;
+                }
+                Vector3 from = Chest + Vector3.up * 0.3f + swingDir * 0.45f;
+                SwordFx.Stab(from, d, range * 1.05f, col, Glow);
+                if (isLast && k == cur.hits - 1)
+                {
+                    SwordFx.Bloom(Chest + Vector3.up * 0.3f + swingDir * (range * 0.6f), swingDir, 1.1f, col, Glow);
+                    SwordFx.Petals(Chest + swingDir * range * 0.6f, swingDir, 26, col);
+                }
+                return;
+            }
+            float thick = Path == SwordPath.Jongnam ? 1.5f : Path == SwordPath.Mudang ? 0.85f : Path == SwordPath.Hwasan ? 0.8f : 1f;
+            float life = cur.spin ? 0.26f : Path == SwordPath.Mudang ? 0.24f : Path == SwordPath.Jongnam ? 0.2f : 0.15f;
+            SlashEffect.Spawn(Chest + Vector3.up * (k * 0.15f), swingDir, range, arc, col, Glow, life,
+                              Mathf.Clamp(roll, -55f, 55f), sweep, thick); // 큰 초승달은 너무 세우면 땅에 묻힌다
+            if (Path == SwordPath.Mudang && isLast && k == 0)
+                SwordFx.Taiji(transform.position, range * 1.1f, col, Glow);
+        }
+
         void Shockwave(Vector3 at, float radius, float damage, float knockback)
         {
+            SwordFx.GroundRing(at, radius, PathColor, Glow);
             int n = HitArc(at, transform.forward, radius, 360f, damage, knockback, null);
             if (n > 0) HitFeel.Impact(transform.forward, 1.5f, n);
             HitFeel.Shake(0.35f, Vector3.down * 0.12f); // 땅이 울린다
-            SlashEffect.Spawn(at + Vector3.up * 0.25f, transform.forward, radius, 360f, PathColor, Glow, 0.32f);
             LastPlungeHits = n;
         }
 
@@ -509,7 +550,7 @@ namespace Murim.Combat
             }
             if (!info.enhanced || Level(SkillId.FallingFlower) <= 0) return;
             LastBurstHits = HitArc(info.position, transform.forward, BurstRadius, 360f, BurstDamage, BurstKnockback, null);
-            SlashEffect.Spawn(info.position + Vector3.up * 0.4f, transform.forward, BurstRadius, 360f, BurstColor, Glow, 0.3f);
+            SwordFx.GroundRing(info.position, BurstRadius, BurstColor, Glow);
             BurstCount++;
             Swung?.Invoke(Path == SwordPath.Jongnam ? "Atk_J3" : "Atk_B3", 0.35f, 0.05f);
         }
@@ -554,7 +595,7 @@ namespace Murim.Combat
             size *= Area;
             Transform t = wavePool.Count > 0 ? wavePool.Pop() : MakeWave();
             t.gameObject.SetActive(true);
-            t.localScale = new Vector3(1.9f * size, 0.06f, 0.3f);
+            t.localScale = Vector3.one * size;
             t.SetPositionAndRotation(Chest, Quaternion.LookRotation(dir));
             WavesFired++;
             waves.Add(new Wave
@@ -596,19 +637,22 @@ namespace Murim.Combat
 
         Transform MakeWave()
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = "QiWave";
-            Destroy(go.GetComponent<Collider>());
+            // 날아가는 검기: 문파 색 초승달 (가운데가 두툼하고 양 끝이 뾰족) + 지나간 자리에 옅게 남는 꼬리
+            var go = new GameObject("QiWave");
             go.layer = GameLayers.Player;
-            var r = go.GetComponent<Renderer>();
-            r.sharedMaterial = bladeMaterial;
+            go.AddComponent<MeshFilter>().sharedMesh = SlashEffect.CrescentMesh(1f, 110f, PathColor);
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = Glow;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
             var trail = go.AddComponent<TrailRenderer>();
-            trail.sharedMaterial = fxMaterial;
-            trail.time = 0.15f;
-            trail.widthMultiplier = 1.6f;
-            trail.startColor = new Color(QiColor.r, QiColor.g, QiColor.b, 0.55f);
-            trail.endColor = new Color(QiColor.r, QiColor.g, QiColor.b, 0f);
+            trail.sharedMaterial = Glow;
+            trail.time = 0.12f;
+            trail.widthMultiplier = 0.9f;
+            trail.widthCurve = AnimationCurve.EaseInOut(0f, 1f, 1f, 0f);
+            Color c = PathColor;
+            trail.startColor = new Color(c.r, c.g, c.b, 0.35f);
+            trail.endColor = new Color(c.r, c.g, c.b, 0f);
             return go.transform;
         }
 

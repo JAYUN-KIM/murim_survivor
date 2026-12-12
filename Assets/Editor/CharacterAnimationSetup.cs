@@ -69,12 +69,12 @@ public static class CharacterAnimationSetup
         }
         else
         {
-            // 걷기 (W): 칼을 낮게 든 걷기, 발이 땅에 멈춰 있는 속도 2.6 m/s (anim_author.py make_walk = MovementSettings.walkSpeed)
+            // 걷기 (W): 칼을 낮게 든 걷기, 발이 땅에 멈춰 있는 속도 3.2 m/s (anim_author.py make_walk = MovementSettings.walkSpeed)
             var walk = C("Sword_Walk_Loop") ?? C("Walk_Loop");
-            tree.AddChild(walk, 2.6f);
+            tree.AddChild(walk, 3.2f);
             tree.AddChild(C("Jog_Fwd_Loop"), 5.5f);
-            // 전력질주 (Shift): 10.5 m/s
-            tree.AddChild(C("Sprint_Loop"), 10.5f);
+            // 전력질주 (Shift): 12 m/s
+            tree.AddChild(C("Sprint_Loop"), 12f);
             // 과속(연속 도약·대시로 얻은 속도)일 때: 상체를 숙이고 팔과 검을 뒤로 젖힌 경공 달리기 (Blender에서 만든 전용 동작)
             var qg = C("Qinggong_Run_Loop");
             if (qg != null) { tree.AddChild(qg, 14f); SetTimeScales(tree, 1f, 1f, 1.6f, 1.9f, 2.0f); }
