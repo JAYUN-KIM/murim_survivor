@@ -9,12 +9,17 @@ namespace Murim.Combat
     [CreateAssetMenu(menuName = "Murim/Combat Settings", fileName = "CombatSettings")]
     public class CombatSettings : ScriptableObject
     {
-        [Header("목표")]
-        [Tooltip("데모 클리어 처치 수 (임시)")] public int killGoal = 100;
+        [Header("단계")]
+        [Tooltip("보스가 나오기까지 버티는 시간 (초). 10분")] public float stageDuration = 600f;
+        [Tooltip("보스 체력 (졸개 첫 체력 대비 배율, 단계 배율이 또 곱해짐)")] public float bossHpMultiplier = 60f;
+        [Tooltip("에픽 몬스터가 나오는 시각 (초)")] public float[] epicTimes = { 90f, 270f, 450f };
+        [Tooltip("보물 상자가 나타나는 시각 (초). 0이면 시작할 때")] public float[] chestTimes = { 0f, 180f, 360f };
+        [Tooltip("기연 자리가 나타나는 시각 (초)")] public float[] boonTimes = { 240f };
 
         [Header("마교도 등장")]
         [Tooltip("시작 시 초당 등장 수")] public float spawnRateStart = 0.4f;
-        [Tooltip("1초 지날 때마다 늘어나는 초당 등장 수")] public float spawnRateGrowth = 0.0025f;
+        [Tooltip("분마다 늘어나는 비율 (1차). 등장 수 = 시작 × (1 + 1차×분 + 2차×분²)")] public float spawnRateGrowth = 0.25f;
+        [Tooltip("분마다 늘어나는 비율 (2차). 9분이면 1분보다 열 배쯤")] public float spawnRateGrowth2 = 0.09f;
         [Tooltip("한 번에 묶여 나오는 최소/최대 인원")] public int groupMin = 2;
         public int groupMax = 5;
         [Tooltip("동시에 살아 있을 수 있는 최대 수")] public int maxAlive = 90;
@@ -36,6 +41,12 @@ namespace Murim.Combat
         [Tooltip("졸개 대비 속도 배율")] public float eliteSpeedMultiplier = 0.8f;
         [Tooltip("처치 시 경험치")] public int eliteXp = 6;
 
+        [Header("공적 (스킬트리 재화)")]
+        [Tooltip("졸개 한 명")] public int meritNormal = 1;
+        [Tooltip("마교 장로")] public int meritElite = 8;
+        [Tooltip("에픽 몬스터")] public int meritEpic = 20;
+        [Tooltip("보스")] public int meritBoss = 150;
+
         [Header("플레이어")]
         public float playerMaxHp = 100f;
         [Tooltip("피격 후 무적 시간 (초)")] public float invulnerableTime = 0.6f;
@@ -45,7 +56,7 @@ namespace Murim.Combat
         [Tooltip("레벨마다 늘어나는 필요 경험치")] public int xpGrowth = 4;
         [Tooltip("처치당 얻는 경험치 배율")] public float xpMultiplier = 1f;
         [Tooltip("경험치 구슬을 끌어오는 반경 (m)")] public float magnetRadius = 2.5f;
-        [Tooltip("레벨업 때 보여 줄 무공 수")] public int choicesPerLevel = 3;
+        [Tooltip("레벨업 때 보여 줄 능력치 수 (넷 중에서)")] public int choicesPerLevel = 3;
 
         [Header("검술 (좌클릭 연환)")]
         [Tooltip("1타 기본 피해 (마교도 첫 체력 20)")] public float slashDamage = 20f;

@@ -12,12 +12,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 868cbc197e88ea447ad8608c8528f81d, type: 3}
   m_Name: CombatSettings
   m_EditorClassIdentifier: Assembly-CSharp::Murim.Combat.CombatSettings
-  killGoal: 100
-  spawnRateStart: 0.4
-  spawnRateGrowth: 0.0025
+  stageDuration: 600
+  spawnRateStart: 0.5
+  spawnRateGrowth: 0.25
   groupMin: 2
   groupMax: 5
-  maxAlive: 90
+  maxAlive: 120
   spawnDistanceMin: 16
   spawnDistanceMax: 26
   enemyHp: 20

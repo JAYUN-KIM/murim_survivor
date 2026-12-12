@@ -18,6 +18,11 @@ namespace Murim.Combat
         public bool Invincible { get; set; }
 
         public event Action Died;
+        /// <summary>들어오는 피해를 바꾼다 (받아넘기기·금강부동 비급). 없으면 그대로</summary>
+        public Func<float, float> Incoming;
+        /// <summary>몸에 닿았을 때 피해 배율 (단계가 오를수록 세진다)</summary>
+        public float ContactScale { get; set; } = 1f;
+        public float TotalTaken { get; private set; }
         /// <summary>맞았을 때 (무적 중에도 움찔 동작용으로 알림)</summary>
         public event Action Hurt;
 
@@ -26,6 +31,20 @@ namespace Murim.Combat
         void Start()
         {
             Hp = MaxHp;
+        }
+
+        /// <summary>추가 최대 체력을 정한다 (스킬트리·기연). 늘어난 만큼 지금 체력도 채운다</summary>
+        public void SetBonus(float bonus)
+        {
+            float d = bonus - MaxHpBonus;
+            MaxHpBonus = bonus;
+            if (d > 0f) Hp += d;
+            Hp = Mathf.Min(Hp, MaxHp);
+        }
+
+        public void HealFull()
+        {
+            if (!Dead) Hp = MaxHp;
         }
 
         public void AddMaxHp(float amount)
@@ -56,7 +75,8 @@ namespace Murim.Combat
                 if (d.y < -0.6f || d.y > 1.6f) continue;
                 d.y = 0f;
                 float reach = e.IsElite ? 1.25f : 0.9f;
-                if (d.sqrMagnitude < reach * reach) { TakeDamage(settings.contactDamage * e.ContactMultiplier); break; }
+                if (e.IsBoss) reach = 2.0f;
+                if (d.sqrMagnitude < reach * reach) { TakeDamage(settings.contactDamage * e.ContactMultiplier * ContactScale); break; }
             }
         }
 
@@ -66,7 +86,9 @@ namespace Murim.Combat
             invulnTimer = settings.invulnerableTime;
             HurtFlash = 1f;
             Hurt?.Invoke();
+            if (Incoming != null) amount = Incoming(amount);
             if (Invincible) return;
+            TotalTaken += amount;
             Hp -= amount;
             if (Hp > 0f) return;
             Hp = 0f;

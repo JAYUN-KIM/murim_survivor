@@ -14,14 +14,23 @@ public static class CharacterAnimationSetup
     const string Dir = "Assets/Animation";
     // Blender sword_author.py가 굽는 검법 (기본 B1~3, 화산 H1~5, 종남 J1~3, 무당 M1~4).
     // *1L = 마무리 직후 곧바로 1타로 돌아올 때 쓰는 1타 (시작 자세가 마무리 끝 자세)
-    static readonly string[] AttackClipNames =
+    /// <summary>검 동작 이름: Blender가 동작과 함께 내보내는 Resources/AttackClips.txt에서 읽는다 (검법을 늘려도 여기는 그대로)</summary>
+    static string[] AttackClipNames
     {
-        "Atk_B1", "Atk_B2", "Atk_B3", "Atk_B1L",
-        "Atk_H1", "Atk_H2", "Atk_H3", "Atk_H4", "Atk_H5",
-        "Atk_J1", "Atk_J2", "Atk_J3",
-        "Atk_M1", "Atk_M2", "Atk_M3", "Atk_M4",
-        "Atk_H1L", "Atk_J1L", "Atk_M1L",
-    };
+        get
+        {
+            var list = new System.Collections.Generic.List<string>();
+            var ta = AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/Resources/AttackClips.txt");
+            if (ta != null)
+                foreach (var line in ta.text.Split('\n'))
+                {
+                    var f = line.Trim().Split('\t', ' ', ',');
+                    if (f.Length > 0 && f[0].StartsWith("Atk_") && !list.Contains(f[0])) list.Add(f[0]);
+                }
+            if (list.Count == 0) list.AddRange(new[] { "Atk_B1", "Atk_B2", "Atk_B3", "Atk_B1L" });
+            return list.ToArray();
+        }
+    }
 
     public static RuntimeAnimatorController PlayerController { get; private set; }
     public static RuntimeAnimatorController EnemyController { get; private set; }

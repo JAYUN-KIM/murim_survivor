@@ -46,18 +46,28 @@ namespace Murim.Movement
         public string LastAttack { get; private set; }
         /// <summary>마지막 검 동작으로 넘어갈 때 섞은 시간 (자동 점검용)</summary>
         public float LastAttackFade { get; private set; }
-        // 마무리 직후 곧바로 1타로 돌아오면, 시작 자세가 마무리 끝 자세인 1타(*L)를 쓴다
-        static readonly System.Collections.Generic.Dictionary<string, string> LoopFrom = new System.Collections.Generic.Dictionary<string, string>
-        {
-            ["Atk_B1"] = "Atk_B3", ["Atk_H1"] = "Atk_H5", ["Atk_J1"] = "Atk_J3", ["Atk_M1"] = "Atk_M4",
-        };
+        // 마무리 직후 곧바로 1타로 돌아오면, 시작 자세가 마무리 끝 자세인 1타(*1L)를 쓴다 (검법마다: HA1L, JB1L, M1L …)
 
-        /// <summary>앞 타의 끝 자세가 이번 타의 시작 자세와 같게 만든 이어 베기인가 (H1→H2, …, 마무리→*1L)</summary>
+        /// <summary>"Atk_HA2" → ("Atk_HA", 2). 끝의 L(이어지는 1타)은 뗀다</summary>
+        static bool Split(string clip, out string prefix, out int num)
+        {
+            prefix = null; num = 0;
+            if (clip == null || !clip.StartsWith("Atk_")) return false;
+            string c = clip.EndsWith("L") ? clip.Substring(0, clip.Length - 1) : clip;
+            int i = c.Length;
+            while (i > 4 && char.IsDigit(c[i - 1])) i--;
+            if (i == c.Length || i <= 4) return false;
+            prefix = c.Substring(0, i);
+            num = int.Parse(c.Substring(i));
+            return true;
+        }
+
+        /// <summary>앞 타의 끝 자세가 이번 타의 시작 자세와 같게 만든 이어 베기인가 (HA1→HA2, …, 마무리→*1L)</summary>
         static bool Continues(string prev, string next)
         {
-            if (prev == null || prev.Length < 6 || next.Length < 6 || !prev.StartsWith("Atk_") || !next.StartsWith("Atk_")) return false;
+            if (!Split(prev, out var pp, out int pn) || !Split(next, out var np, out int nn)) return false;
             if (next.EndsWith("L")) return true;
-            return prev[4] == next[4] && next[5] == prev[5] + 1;
+            return pp == np && nn == pn + 1;
         }
 
         static void LoadClipInfo()
@@ -226,7 +236,8 @@ namespace Murim.Movement
             if (dead) return;
             string prev = LastAttack;
             float since = -upperBusy; // 앞 타가 끝난 뒤 지난 시간 (음수 = 아직 휘두르는 중)
-            if (prev != null && since < 0.12f && LoopFrom.TryGetValue(clip, out var fin) && prev == fin
+            if (prev != null && since < 0.12f && combat != null && combat.Art.swings.Length > 1
+                && clip == combat.Art.swings[0].anim && prev == combat.Art.swings[combat.Art.swings.Length - 1].anim
                 && clipInfo != null && clipInfo.ContainsKey(clip + "L"))
                 clip += "L";
             // 설계한 이어 베기면 짧게, 앞 동작이 기본 자세로 돌아가는 중이거나 기본 자세에서 시작하면 조금 길게 섞는다

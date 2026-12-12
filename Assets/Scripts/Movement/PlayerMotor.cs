@@ -82,6 +82,8 @@ namespace Murim.Movement
         public float SpeedMultiplier { get; set; } = 1f;
         /// <summary>무공이 주는 추가 공중 대시 횟수.</summary>
         public int BonusAirDashes { get; set; }
+        /// <summary>점프·더블 점프·경공 도약 높이 배율 (판 안 '경공' 능력치)</summary>
+        public float JumpMultiplier { get; set; } = 1f;
         int MaxAirDashes => settings.airDashCount + BonusAirDashes;
         float RunSpeed => settings.runSpeed * SpeedMultiplier;
 
@@ -151,7 +153,13 @@ namespace Murim.Movement
             ReadInput();
             TickTimers(dt);
 
-            if (transform.position.y < -30f) { Respawn(); return; }
+            if (transform.position.y < FallLimit) { if (hasSafe) RecoverFall(); else Respawn(); return; }
+            if (State == MoveState.Grounded)
+            {
+                safeTimer += dt;
+                if (safeTimer > 0.35f) { lastSafe = transform.position; hasSafe = true; safeTimer = 0f; }
+            }
+            else safeTimer = 0f;
 
             switch (State)
             {
@@ -317,7 +325,7 @@ namespace Murim.Movement
             qinggong = isQinggong;
             gliding = false;
             glideCheckTimer = 0f;
-            velocity.y = Mathf.Sqrt(2f * settings.gravity * height);
+            velocity.y = Mathf.Sqrt(2f * settings.gravity * height * JumpMultiplier);
             jumpBufferTimer = qinggongBufferTimer = 0f;
             coyoteTimer = 0f;
             jumpCutGrace = 0f;
@@ -333,7 +341,7 @@ namespace Murim.Movement
             qinggong = false;
             gliding = false;
             glideCheckTimer = 0f;
-            velocity.y = Mathf.Sqrt(2f * settings.gravity * settings.doubleJumpHeight);
+            velocity.y = Mathf.Sqrt(2f * settings.gravity * settings.doubleJumpHeight * JumpMultiplier);
             jumpBufferTimer = qinggongBufferTimer = 0f;
             jumpCutAllowed = false;
             DoubleJumped?.Invoke();
@@ -712,6 +720,35 @@ namespace Murim.Movement
             MoveState prev = State;
             State = next;
             StateChanged?.Invoke(prev, next);
+        }
+
+        /// <summary>이보다 낮게 떨어지면(벼랑·계곡) 마지막으로 딛고 선 곳으로 돌아온다</summary>
+        public float FallLimit = -30f;
+        public event Action FellOff;
+        Vector3 lastSafe;
+        bool hasSafe;
+        float safeTimer;
+
+        /// <summary>단계 맵 출발 자리로 옮기고, 그 자리를 되살아날 곳으로 삼는다</summary>
+        public void Place(Vector3 pos, Quaternion rot)
+        {
+            spawnPosition = pos;
+            spawnRotation = rot;
+            hasSafe = false;
+            Respawn();
+        }
+
+        void RecoverFall()
+        {
+            cc.enabled = false;
+            transform.position = lastSafe + Vector3.up * 0.4f;
+            cc.enabled = true;
+            velocity = Vector3.zero;
+            ResetAirResources();
+            qinggong = false;
+            BeginAir();
+            SetState(MoveState.Airborne);
+            FellOff?.Invoke();
         }
 
         public void Respawn()

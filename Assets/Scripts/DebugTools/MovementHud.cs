@@ -219,7 +219,7 @@ namespace Murim.DebugTools
                 var c = combat;
                 GUILayout.Label("<b>전투 템포</b>", label);
                 c.spawnRateStart = S("시작 등장 수 (초당)", c.spawnRateStart, 0f, 4f);
-                c.spawnRateGrowth = S("등장 수 증가 (초마다)", c.spawnRateGrowth, 0f, 0.05f);
+                c.spawnRateGrowth = S("등장 수 증가 (분마다)", c.spawnRateGrowth, 0f, 1f);
                 c.maxAlive = Mathf.RoundToInt(S("동시 최대 수", c.maxAlive, 10f, 250f));
                 c.enemySpeed = S("마교도 속도", c.enemySpeed, 1f, 9f);
                 c.enemyHp = S("마교도 체력", c.enemyHp, 5f, 80f);

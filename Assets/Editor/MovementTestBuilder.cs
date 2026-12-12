@@ -216,6 +216,7 @@ public static partial class MovementTestBuilder
         combat.fxMaterial = mFx;
         combat.glowMaterial = GlowMaterial();
         combat.bladeMaterial = mSteel;
+        player.AddComponent<WeaponFx>().combat = combat;   // 무기 등급 빛
         var modelAnimator = model.GetComponent<Animator>();
         if (modelAnimator != null)
         {
@@ -251,7 +252,19 @@ public static partial class MovementTestBuilder
         chud.health = health;
         chud.experience = exp;
         chud.spawner = spawner;
+        var director = tools.AddComponent<StageDirector>();   // 단계: 10분 → 보스, 상자·에픽 몬스터·기연, 공적
+        director.settings = combatSettings;
+        director.spawner = spawner;
+        director.combat = combat;
+        director.health = health;
+        chud.director = director;
+        // 단계 맵 6개 (MovementTestBuilder.Stages.cs): 출전하면 그 단계 맵만 켠다. 원래 맵(Level)은 자동 점검·연습용
+        director.maps = BuildStages(sun);
+        director.practiceLevel = level.gameObject;
+        director.sun = sun;
+        director.cameraRig = rig;
         var flow = tools.AddComponent<GameFlow>();
+        flow.director = director;
         flow.settings = combatSettings;
         flow.spawner = spawner;
         flow.health = health;
@@ -261,6 +274,7 @@ public static partial class MovementTestBuilder
         chud.flow = flow;
         var auto = tools.AddComponent<MovementAutoTest>();
         auto.flow = flow;
+        auto.director = director;
         auto.motor = motor;
         auto.cameraRig = rig;
         auto.hud = hud;

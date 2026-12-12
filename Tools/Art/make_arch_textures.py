@@ -197,6 +197,115 @@ def paint(name, base, accent):
     save_rgb(name, rgb)
 
 
+
+# ================================================================ 단계 맵 (2026-12-12): 흙·풀·바위·막돌·의식진
+def voronoi(S, n, seed):
+    """주기 경계 보로노이: (가장 가까운 거리, 둘째 거리, 칸 번호)"""
+    r = np.random.default_rng(seed)
+    pts = r.uniform(0, S, (n, 2))
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    d1 = np.full((S, S), 1e9, np.float32); d2 = np.full((S, S), 1e9, np.float32); idx = np.zeros((S, S), np.int32)
+    for i, (py, px) in enumerate(pts):
+        dy = np.abs(yy - py); dy = np.minimum(dy, S - dy)
+        dx = np.abs(xx - px); dx = np.minimum(dx, S - dx)
+        d = np.sqrt(dx * dx + dy * dy)
+        closer = d < d1
+        d2 = np.where(closer, d1, np.minimum(d2, d))
+        idx = np.where(closer, i, idx)
+        d1 = np.where(closer, d, d1)
+    return d1, d2, idx
+
+
+def dirt():
+    # 다져진 흙길 (4m): 누런 흙 + 큰 얼룩 + 잔자갈
+    S = 512
+    g = 0.5 * noise(S, S, 3.0, seed=41) + 0.3 * noise(S, S, 1.6, seed=42) + 0.2 * noise(S, S, 0.5, seed=43)
+    rgb = tint(g, (0.36, 0.30, 0.22), (0.62, 0.54, 0.40))
+    d1, d2, idx = voronoi(S, 900, 44)
+    pebble = (d1 < 3.2) & ((idx % 3) == 0)
+    shade = 0.75 + 0.35 * ((idx * 37 % 17) / 17.0)
+    rgb[pebble] = (np.array([0.55, 0.53, 0.50])[None, :] * shade[pebble][:, None])
+    h = 0.6 * g + np.where(pebble, 0.6, 0.0)
+    save_rgb("Dirt", rgb)
+    save_normal("Dirt_n", h, 3.0)
+
+
+def grass():
+    # 마른 풀밭 (4m): 올리브 녹색 얼룩 + 누런 마른 풀
+    S = 512
+    g = 0.45 * noise(S, S, 3.0, seed=51) + 0.35 * noise(S, S, 1.2, seed=52) + 0.2 * noise(S, S, 0.3, seed=53)
+    dry = noise(S, S, 2.6, seed=54)
+    rgb = tint(g, (0.20, 0.26, 0.12), (0.42, 0.48, 0.24))
+    rgb = rgb * (1 - 0.45 * dry[..., None]) + np.array([0.52, 0.46, 0.28])[None, None, :] * 0.45 * dry[..., None]
+    blades = noise(S, S, 0.2, seed=55, stretch=3.0)
+    save_rgb("Grass", rgb * (0.85 + 0.3 * blades[..., None]))
+    save_normal("Grass_n", 0.5 * g + 0.5 * blades, 2.5)
+
+
+def rock():
+    # 절벽 바위 (4m): 회색 바위 + 결(층리) + 금
+    S = 512
+    big = noise(S, S, 3.2, seed=61)
+    strata = noise(S, S, 2.2, seed=62, stretch=0.15)
+    fine = noise(S, S, 0.8, seed=63)
+    d1, d2, _ = voronoi(S, 28, 64)
+    crack = np.clip(1 - (d2 - d1) / 1.4, 0, 1) * (noise(S, S, 2.0, seed=66) > 0.45)
+    g = 0.45 * big + 0.35 * strata + 0.2 * fine
+    rgb = tint(g, (0.30, 0.30, 0.30), (0.62, 0.61, 0.58)) * (1 - 0.4 * crack[..., None])
+    moss = np.clip((noise(S, S, 2.8, seed=65) - 0.62) * 3.0, 0, 1)
+    rgb = rgb * (1 - 0.5 * moss[..., None]) + np.array([0.25, 0.32, 0.16])[None, None, :] * 0.5 * moss[..., None]
+    save_rgb("Rock", rgb)
+    save_normal("Rock_n", g - 0.8 * crack, 6.0)
+
+
+def cobble():
+    # 막돌 깐 길 (3m): 둥글넓적한 돌 사이에 흙
+    S = 512
+    d1, d2, idx = voronoi(S, 95, 71)
+    edge = np.clip((d2 - d1) / 12.0, 0, 1)
+    stone_m = edge > 0.32
+    shade = 0.8 + 0.3 * ((idx * 53 % 23) / 23.0)
+    g = noise(S, S, 1.6, seed=72)
+    rgb = np.where(stone_m[..., None], (np.array([0.55, 0.54, 0.51])[None, None, :] * shade[..., None]) * (0.85 + 0.25 * g[..., None]),
+                   np.array([0.33, 0.28, 0.21])[None, None, :] * (0.8 + 0.3 * g[..., None]))
+    save_rgb("Cobble", rgb)
+    save_normal("Cobble_n", np.sqrt(edge) + 0.1 * g, 8.0)
+
+
+def ritual():
+    # 천마 본전 광장의 의식진 (RGBA, 투명 바탕에 새긴 홈): 동심원 · 팔방 바퀴살 · 둘레 문양
+    S = 1024
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    cx = cy = S / 2
+    r = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2) / (S / 2)
+    a = np.arctan2(yy - cy, xx - cx)
+    line = np.zeros((S, S), np.float32)
+    for R, w in ((0.98, 0.012), (0.9, 0.008), (0.82, 0.014), (0.62, 0.008), (0.55, 0.012), (0.3, 0.01), (0.22, 0.006)):
+        line = np.maximum(line, np.clip(1 - np.abs(r - R) / w, 0, 1))
+    spokes = np.clip(1 - np.abs(np.sin(a * 4)) * r * S / 2 / 3.0, 0, 1) * ((r > 0.3) & (r < 0.82))
+    line = np.maximum(line, spokes)
+    # 둘레 띠의 문양 (0.82~0.9): 칸마다 짧은 홈
+    band = (r > 0.83) & (r < 0.89)
+    seg = (np.floor((a + np.pi) / (2 * np.pi) * 48) % 2 == 0)
+    tick = band & seg & (np.abs(r - 0.86) < 0.018)
+    line = np.maximum(line, tick.astype(np.float32))
+    # 안쪽 별 (팔각)
+    star = np.clip(1 - np.abs(r * np.cos(np.mod(a, np.pi / 4) - np.pi / 8) - 0.42) * S / 2 / 3.0, 0, 1) * (r < 0.55)
+    line = np.maximum(line, star)
+    line *= (r < 1.0)
+    rgba = np.zeros((S, S, 4), np.float32)
+    rgba[..., 0] = 0.20; rgba[..., 1] = 0.16; rgba[..., 2] = 0.15
+    rgba[..., 3] = np.clip(line * 0.85, 0, 1)
+    img = np.clip(rgba * 255, 0, 255).astype(np.uint8)
+    Image.fromarray(img, "RGBA").save(os.path.join(OUT, "Ritual.png"))
+    print("[arch_tex] Ritual")
+
+
+import sys as _sys
+if "--stage-only" in _sys.argv:
+    dirt(); grass(); rock(); cobble(); ritual()
+    raise SystemExit
+
 plaster()
 wood("Wood", (0.40, 0.27, 0.16), (0.62, 0.46, 0.30))
 wood("Lacquer", (0.42, 0.08, 0.05), (0.58, 0.13, 0.08), lacquer=True)
@@ -206,4 +315,9 @@ roof_tile()
 paper()
 paint("PaintGreen", (0.20, 0.46, 0.40), (0.72, 0.20, 0.12))
 paint("PaintBlue", (0.17, 0.30, 0.50), (0.72, 0.20, 0.12))
+dirt()
+grass()
+rock()
+cobble()
+ritual()
 print("[arch_tex] done ->", OUT)

@@ -5,7 +5,7 @@ using UnityEngine.AI;
 
 namespace Murim.Combat
 {
-    public enum EnemyKind { Normal, Fast, Elite }
+    public enum EnemyKind { Normal, Fast, Elite, Epic, Boss }
 
     /// <summary>
     /// 마교도: 내비메시로 플레이어를 쫓는다. 담을 넘지 못하므로 산문·골목 끝으로 돌아서 온다.
@@ -24,9 +24,24 @@ namespace Murim.Combat
         public bool Alive { get; private set; }
         public EnemyKind Kind { get; private set; }
         public bool IsFast => Kind == EnemyKind.Fast;
-        public bool IsElite => Kind == EnemyKind.Elite;
+        /// <summary>머리 위 체력바가 붙는 굵직한 적 (마교 장로·에픽 몬스터)</summary>
+        public bool IsElite => Kind == EnemyKind.Elite || Kind == EnemyKind.Epic;
+        /// <summary>에픽 몬스터: 금빛 테두리, 잡으면 무기를 떨군다</summary>
+        public bool IsEpic => Kind == EnemyKind.Epic;
+        public bool IsBoss => Kind == EnemyKind.Boss;
+        bool Heavy => Kind >= EnemyKind.Elite;
         /// <summary>몸에 닿았을 때 피해 배율.</summary>
-        public float ContactMultiplier => IsElite ? 2f : 1f;
+        public float ContactMultiplier => IsBoss ? (Charging ? 4.5f : 3f) : IsElite ? 2f : 1f;
+        /// <summary>보스 이름 (HUD)</summary>
+        public string Title { get; set; }
+        /// <summary>보스 돌진: 멈춰 기를 모았다가(빨갛게 번쩍) 한 방향으로 내달린다</summary>
+        public bool Charging => bossState == 2;
+        public bool Telegraphing => bossState == 1;
+        public int ChargeCount { get; private set; }
+        int bossState;      // 0 쫓기, 1 기 모으기, 2 돌진, 3 숨 고르기
+        float bossTimer;
+        Vector3 chargeDir;
+        GameObject outline;
         public bool IsSpawning => spawnTimer > 0f;
         public Vector3 Position => transform.position;
 
@@ -78,7 +93,11 @@ namespace Murim.Combat
             agent.Warp(pos);
             agent.speed = speed;
             agent.isStopped = false;
-            transform.localScale = Vector3.one * (kind == EnemyKind.Fast ? 0.88f : kind == EnemyKind.Elite ? 1.45f : 1f);
+            transform.localScale = Vector3.one * (kind == EnemyKind.Fast ? 0.88f : kind == EnemyKind.Elite ? 1.45f : kind == EnemyKind.Epic ? 1.3f : kind == EnemyKind.Boss ? 2.1f : 1f);
+            SetOutline(kind == EnemyKind.Epic);
+            bossState = 0;
+            bossTimer = 3f;
+            Title = null;
             knockVelocity = Vector3.zero;
             repathTimer = UnityEngine.Random.value * 0.2f;
             flashTimer = deathTimer = 0f;
@@ -93,7 +112,7 @@ namespace Murim.Combat
             {
                 animator.Play("Locomotion", 0, UnityEngine.Random.value);
                 animator.Play("Empty", 1, 0f);
-                animator.speed = kind == EnemyKind.Fast ? 1.15f : kind == EnemyKind.Elite ? 0.85f : 1f;
+                animator.speed = kind == EnemyKind.Fast ? 1.15f : kind == EnemyKind.Elite || kind == EnemyKind.Boss ? 0.85f : 1f;
             }
             All.Add(this);
         }
@@ -157,6 +176,8 @@ namespace Murim.Combat
                 }
             }
 
+            if (IsBoss && UpdateBoss(dt)) return;
+
             repathTimer -= dt;
             if (repathTimer <= 0f && target != null && agent.isOnNavMesh)
             {
@@ -173,9 +194,9 @@ namespace Murim.Combat
             knockDir.y = 0f;
             if (knockDir.sqrMagnitude > 0.001f)
             {
-                knockVelocity = knockDir.normalized * knockback * (IsElite ? 0.25f : 1f);
+                knockVelocity = knockDir.normalized * knockback * (IsBoss ? 0.04f : Heavy ? 0.25f : 1f);
                 recoilAxis = Vector3.Cross(Vector3.up, knockDir.normalized);
-                recoil = Mathf.Clamp(0.55f + 0.1f * knockback, 0.6f, 1f) * (IsElite ? 0.5f : 1f);
+                recoil = Mathf.Clamp(0.55f + 0.1f * knockback, 0.6f, 1f) * (IsBoss ? 0.25f : Heavy ? 0.5f : 1f);
             }
             SetFlash(true);
             flashTimer = 0.1f;
@@ -192,7 +213,8 @@ namespace Murim.Combat
             agent.enabled = false;
             if (body != null) body.enabled = false;
             SetFlash(false);
-            deathFling = knockDir.sqrMagnitude > 0.001f ? knockDir.normalized * Mathf.Clamp(knockback * 0.9f, 3f, 12f) * (IsElite ? 0.4f : 1f) : Vector3.zero;
+            deathFling = knockDir.sqrMagnitude > 0.001f ? knockDir.normalized * Mathf.Clamp(knockback * 0.9f, 3f, 12f) * (Heavy ? 0.4f : 1f) : Vector3.zero;
+            SetOutline(false);
             if (animator != null)
             {
                 animator.CrossFadeInFixedTime("Death", 0.06f, 0, 0f);
@@ -201,6 +223,114 @@ namespace Murim.Combat
             Killed?.Invoke(this);
             return true;
         }
+
+        /// <summary>보스가 나오면 잔챙이는 보상 없이 물러난다 (땅으로 가라앉음)</summary>
+        public void Dismiss()
+        {
+            if (!Alive) return;
+            Alive = false;
+            All.Remove(this);
+            agent.isStopped = true;
+            agent.enabled = false;
+            if (body != null) body.enabled = false;
+            SetFlash(false);
+            SetOutline(false);
+            deathFling = Vector3.zero;
+            deathTimer = 0.3f;
+            if (animator != null)
+            {
+                animator.CrossFadeInFixedTime("Death", 0.1f, 0, 0f);
+                animator.CrossFadeInFixedTime("Empty", 0.1f, 1, 0f);
+            }
+        }
+
+        /// <summary>보스: 쫓다가 → 멈춰 기를 모으고(0.8초) → 한 방향으로 돌진(0.55초) → 숨 고르기. 돌진에 닿으면 크게 다친다</summary>
+        bool UpdateBoss(float dt)
+        {
+            if (target == null || !agent.isOnNavMesh) return false;
+            bossTimer -= dt;
+            switch (bossState)
+            {
+                case 0:
+                    Vector3 d = target.position - transform.position; d.y = 0f;
+                    if (bossTimer <= 0f && d.magnitude < 14f)
+                    {
+                        bossState = 1;
+                        bossTimer = 0.8f;
+                        agent.isStopped = true;
+                        chargeDir = d.sqrMagnitude > 0.01f ? d.normalized : transform.forward;
+                        if (animator != null) animator.CrossFadeInFixedTime("Attack", 0.1f, 1, 0f);
+                    }
+                    return false;
+                case 1:
+                    flashTimer = 0.05f;
+                    SetFlash(Mathf.Repeat(bossTimer, 0.2f) < 0.1f);
+                    Vector3 look = target.position - transform.position; look.y = 0f;
+                    if (look.sqrMagnitude > 0.01f) chargeDir = Vector3.Slerp(chargeDir, look.normalized, 4f * dt).normalized;
+                    transform.rotation = Quaternion.LookRotation(chargeDir);
+                    if (bossTimer <= 0f) { bossState = 2; bossTimer = 0.55f; ChargeCount++; SetFlash(false); }
+                    return true;
+                case 2:
+                    agent.Move(chargeDir * 17f * dt);
+                    transform.rotation = Quaternion.LookRotation(chargeDir);
+                    if (animator != null) animator.SetFloat(SpeedId, 9f);
+                    if (bossTimer <= 0f) { bossState = 3; bossTimer = 0.7f; }
+                    return true;
+                default:
+                    if (bossTimer <= 0f) { bossState = 0; bossTimer = UnityEngine.Random.Range(3.5f, 5f); agent.isStopped = false; }
+                    return true;
+            }
+        }
+
+        static Material outlineMat;
+
+        /// <summary>에픽 몬스터 금빛 테두리: 몸 메시를 한 벌 더 그려 뒷면을 부풀린다</summary>
+        void SetOutline(bool on)
+        {
+            if (!on) { if (outline != null) outline.SetActive(false); return; }
+            if (outline == null)
+            {
+                if (outlineMat == null)
+                {
+                    var sh = Shader.Find("Murim/Outline");
+                    if (sh == null) return;
+                    outlineMat = new Material(sh);
+                    outlineMat.SetColor("_Color", new Color(1f, 0.78f, 0.15f));
+                    outlineMat.SetFloat("_Width", 0.007f);
+                }
+                outline = new GameObject("EpicOutline");
+                outline.transform.SetParent(transform, false);
+                foreach (var r in renderers)
+                {
+                    if (r is SkinnedMeshRenderer sk && sk.sharedMesh != null)
+                    {
+                        var go = new GameObject("Outline_" + sk.name);
+                        go.transform.SetParent(sk.transform.parent, false);
+                        go.transform.localPosition = sk.transform.localPosition;
+                        go.transform.localRotation = sk.transform.localRotation;
+                        go.transform.localScale = sk.transform.localScale;
+                        go.layer = sk.gameObject.layer;
+                        var o = go.AddComponent<SkinnedMeshRenderer>();
+                        o.sharedMesh = sk.sharedMesh;
+                        o.bones = sk.bones;
+                        o.rootBone = sk.rootBone;
+                        o.updateWhenOffscreen = false;
+                        o.localBounds = sk.localBounds;
+                        var mats = new Material[sk.sharedMesh.subMeshCount];
+                        for (int i = 0; i < mats.Length; i++) mats[i] = outlineMat;
+                        o.sharedMaterials = mats;
+                        o.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        o.receiveShadows = false;
+                        go.transform.SetParent(outline.transform, true);
+                        // 뼈를 따라가야 하므로 부모 계층은 바뀌어도 된다 (스킨드 메시는 뼈 위치로 그린다)
+                    }
+                }
+            }
+            outline.SetActive(true);
+        }
+
+        /// <summary>테두리가 켜져 있는가 (자동 점검용)</summary>
+        public bool OutlineOn => outline != null && outline.activeSelf;
 
         void UpdateSquash(float dt)
         {

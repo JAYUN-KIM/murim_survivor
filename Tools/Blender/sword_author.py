@@ -683,20 +683,23 @@ def loop_entry(opener, fin, name):
 
 
 def make_sword_actions(arm, out_dir):
-    """검법 15동작 (기본 3 · 화산 5 · 종남 3 · 무당 4, + 마무리 뒤 1타 4개)을 굽고, 게임이 판정 순간을 맞추도록 AttackClips.txt (이름 길이 판정(0~1) 회전) 를 쓴다."""
+    """검법 동작을 굽는다: 기본 3 + 문파 검법 기획안의 검법(문파마다 일반 검법 5개 + 최종 비기 1개) + 마무리 뒤 1타(*1L).
+    게임이 판정 순간을 맞추도록 AttackClips.txt (이름 길이 판정(0~1) 회전) 를 쓴다. 게임은 이 목록으로 애니메이터를 만든다."""
+    import sword_arts
     make_idle(arm)
     lines = []
     Bc, H, J, M = basic(), hwasan(), jongnam(), mudang()
-    loops = [loop_entry(Bc[0], Bc[-1], "Atk_B1L"), loop_entry(H[0], H[-1], "Atk_H1L"),
-             loop_entry(J[0], J[-1], "Atk_J1L"), loop_entry(M[0], M[-1], "Atk_M1L")]
-    for att in Bc + H + J + M + loops:
+    arts, spins = sword_arts.build(H, J, M)
+    # 칠매검 마무리(H5)는 sword_arts가 좌우로 갈라 베는 동작으로 새로 만든다 (예전 매화만개는 비기 이십사수매화검법으로)
+    base = Bc + H[:4] + J + M[:4] + [loop_entry(Bc[0], Bc[-1], "Atk_B1L")]
+    for att in base + arts:
         act = bake_attack(arm, att)
         length = (act.frame_end - 1) / FPS
-        spin = att.name in ("Atk_B3", "Atk_M4")
+        spin = att.name in ("Atk_B3", "Atk_M4") + tuple(spins)
         lines.append(f"{att.name} {length:.4f} {att.hit / length:.4f} {int(spin)}")
         print(f"[sword_author] {att.name}: {length:.2f}s, 판정 {att.hit:.3f}s")
     rep = os.path.join(out_dir, "Resources", "AttackClips.txt")
     os.makedirs(os.path.dirname(rep), exist_ok=True)
     with open(rep, "w", encoding="utf-8") as fp:
         fp.write("\n".join(lines) + "\n")
-    print("[sword_author] wrote", rep)
+    print("[sword_author] wrote", rep, len(lines), "동작")

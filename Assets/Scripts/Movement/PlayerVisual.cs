@@ -29,11 +29,11 @@ namespace Murim.Movement
         // anim_author.py의 벽 달려 오르기는 벽이 발 위치 앞 0.39 m(캡슐 반지름 + 살갗)에 있다고 보고 만들었다
         const float WallRunWallDistance = 0.39f;
 
-        /// <summary>회전베기: duration 동안 겉모습만 한 바퀴 돈다 (빠르게 돌다가 끝에서 느려짐)</summary>
-        public void Spin(float duration)
+        /// <summary>회전베기: delay 뒤 duration 동안 겉모습만 한 바퀴 돈다 (빠르게 돌다가 끝에서 느려짐)</summary>
+        public void Spin(float duration, float delay = 0f)
         {
             spinDuration = Mathf.Max(0.05f, duration);
-            spinTime = 0f;
+            spinTime = -Mathf.Max(0f, delay);
         }
 
         void Start()

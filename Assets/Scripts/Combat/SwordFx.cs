@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace Murim.Combat
 {
@@ -17,6 +17,8 @@ namespace Murim.Combat
         Color[] baseCols, cols;
         float t, life, size, spin;
         Vector3 axisDir;   // 바늘: 뻗는 방향
+        float width = 1f;  // 바늘 굵기 배율
+        bool flat;         // 땅에 눕힌 검흔 (카메라를 보지 않는다)
 
         /// <summary>지금까지 만든 효과 수 (자동 점검용)</summary>
         public static int StabCount { get; private set; }
@@ -51,13 +53,14 @@ namespace Murim.Combat
 
         // ------------------------------------------------------------------ 화산: 빛의 바늘 (찌르기)
         /// <summary>from에서 dir 쪽으로 length만큼 곧게 뻗는 빛의 바늘. 한순간에 뻗었다가 가늘어지며 사라진다</summary>
-        public static void Stab(Vector3 from, Vector3 dir, float length, Color color, Material mat)
+        public static void Stab(Vector3 from, Vector3 dir, float length, Color color, Material mat, float width = 1f, float life = 0.2f)
         {
             if (dir.sqrMagnitude < 1e-4f) return;
             dir.Normalize();
-            var fx = Make("Stab", Kind.Stab, StabMesh(color), mat, from, Quaternion.LookRotation(dir), 0.2f);
+            var fx = Make("Stab", Kind.Stab, StabMesh(color), mat, from, Quaternion.LookRotation(dir), life);
             fx.axisDir = dir;
             fx.size = length;
+            fx.width = width;
             fx.Billboard();
             fx.Animate(0f);
             StabCount++;
@@ -88,9 +91,27 @@ namespace Murim.Combat
             return m;
         }
 
+        /// <summary>땅에 눕힌 검흔: from에서 dir 쪽으로 길게 그어지고 천천히 사라진다 (천강봉로검 V자, 천하삼십육검 방위)</summary>
+        public static void GroundStreak(Vector3 from, Vector3 dir, float length, Color color, Material mat, float width = 1.4f, float life = 0.6f)
+        {
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 1e-4f) return;
+            dir.Normalize();
+            var fx = Make("Streak", Kind.Stab, StabMesh(color), mat, from + Vector3.up * 0.06f, Quaternion.LookRotation(dir, Vector3.up), life);
+            fx.axisDir = dir;
+            fx.size = length;
+            fx.width = width;
+            fx.flat = true;
+            fx.Animate(0f);
+            StreakCount++;
+        }
+
+        public static int StreakCount { get; private set; }
+
         /// <summary>바늘·매화는 길이 방향을 축으로 카메라 쪽을 본다</summary>
         void Billboard()
         {
+            if (flat) return;
             var cam = Camera.main;
             if (cam == null) return;
             if (kind == Kind.Stab)
@@ -356,8 +377,8 @@ namespace Murim.Combat
                     // 0.04초 만에 끝까지 뻗고, 그 뒤 가늘어지며 앞으로 조금 미끄러진다
                     float grow = 1f - Mathf.Pow(1f - Mathf.Clamp01(x / 0.2f), 3f);
                     float thin = Mathf.Lerp(1f, 0.15f, Mathf.Clamp01((x - 0.25f) / 0.75f));
-                    transform.localScale = new Vector3(thin, 1f, size * grow);
-                    transform.position += axisDir * size * 0.6f * Time.deltaTime / life * (x > 0.2f ? 1f : 0f);
+                    transform.localScale = new Vector3(thin * width, 1f, size * grow);
+                    if (!flat) transform.position += axisDir * size * 0.6f * Time.deltaTime / life * (x > 0.2f ? 1f : 0f);
                     a = 1f - Mathf.Clamp01((x - 0.3f) / 0.7f);
                     break;
                 }

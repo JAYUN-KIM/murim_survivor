@@ -23,6 +23,7 @@ namespace Murim.DebugTools
         public Experience experience;
         public EnemySpawner spawner;
         public GameFlow flow;
+        public StageDirector director;
 
         MoveInputFrame frame;
         bool pendingJump, pendingDash, pendingQinggong;
@@ -90,6 +91,7 @@ namespace Murim.DebugTools
             if (hud != null) hud.AutoTestBlocks = true;
             cameraRig.InputBlocked = true;
             if (health != null) health.Invincible = true;
+            if (director == null) director = FindAnyObjectByType<StageDirector>();
             StartCoroutine(phase == 0 ? Run() : phase == 1 ? AfterClearRestart() : AfterDefeatRestart());
         }
 
@@ -268,7 +270,7 @@ namespace Murim.DebugTools
             yield return new WaitForSeconds(0.3f);
             Check("낙화검 다수 처치", spawner.Kills - k3 >= 6, $"kills={spawner.Kills - k3}");
 
-            // C6) 문파는 판을 시작하기 전에 고른다: 레벨업에는 문파 카드가 없고, 공통 + 그 문파 비전만 나온다
+            // C6) 문파는 판을 시작하기 전에 고른다. 레벨업은 능력치 넷(신법·검속·기·경공)만 올린다
             yield return Reset(90f);
             if (flow != null)
             {
@@ -281,14 +283,25 @@ namespace Murim.DebugTools
             manualChoice = true;
             experience.AddXp(experience.XpToNext - experience.Xp);
             yield return null;
-            bool okPool = combat.ChoosingSkill && Time.timeScale == 0f;
-            foreach (var c in combat.Choices) { var d = SkillBook.Get(c); okPool &= d.path == SwordPath.None || d.path == SwordPath.Mudang; }
-            Check("레벨업 = 공통·무당 비전 무공만", okPool, string.Join(",", combat.Choices));
+            bool okPool = combat.ChoosingSkill && Time.timeScale == 0f && combat.Choices.Count == 3
+                          && new System.Collections.Generic.HashSet<RunStat>(combat.Choices).Count == combat.Choices.Count;
+            Check("레벨업 = 능력치 넷(신법·검속·기·경공) 중 셋, 기술 추가 없음", okPool, string.Join(",", combat.Choices));
+            var picked = combat.Choices[0];
+            int pickedLv = combat.RunLevel(picked);
             yield return new WaitForEndOfFrame();
             ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "09_skill_choice.png"));
             yield return null;
             combat.Choose(0);
-            Check("선택 후 전투 재개", Time.timeScale == 1f && !GameUi.Modal, $"timeScale={Time.timeScale}");
+            Check("선택 후 전투 재개, 고른 능력치가 오름", Time.timeScale == 1f && !GameUi.Modal && combat.RunLevel(picked) == pickedLv + 1,
+                  $"timeScale={Time.timeScale} {picked} Lv{combat.RunLevel(picked)}");
+            {
+                float j0 = motor.JumpMultiplier, m0 = motor.SpeedMultiplier, sp0 = combat.SpeedMul, a0 = combat.Area;
+                combat.Raise(RunStat.Lightness); combat.Raise(RunStat.Move); combat.Raise(RunStat.SwordSpeed); combat.Raise(RunStat.Qi);
+                Check("능력치: 경공 높이·이동 속도·검 속도·기 크기가 오른다",
+                      motor.JumpMultiplier > j0 && motor.SpeedMultiplier > m0 && combat.SpeedMul > sp0 && combat.Area > a0,
+                      $"점프 ×{motor.JumpMultiplier:0.00} 이동 ×{motor.SpeedMultiplier:0.00} 검속 {sp0:0.00}→{combat.SpeedMul:0.00} 기 ×{combat.Area:0.00}");
+                combat.ResetRun();
+            }
             manualChoice = false;
 
             // C7) 검기(공통 무공): Lv3부터 모든 베기에서 검기가 날아가 먼 적도 벤다
@@ -303,21 +316,17 @@ namespace Murim.DebugTools
             yield return Shot("16_qi_wave");
             combat.Levels[(int)SkillId.QiWave] = 0;
 
-            // C8) 화산 매화검법: 연환 5타, 암향표로 마무리 때 돌진 (속도 쌓기)
+            // C8) 화산 칠매검(넷째 검법): 연환 5동작
             yield return Reset(90f);
             combat.SetPath(SwordPath.Hwasan);
-            combat.Learn(SkillId.HwasanStep);
-            int l0 = combat.LungeCount;
-            float peak = 0f;
+            combat.SetArt(4);
             attackHeld = true;
             t = 0f;
             int maxStep2 = 0;
-            while (t < 2.2f && combat.LungeCount == l0) { maxStep2 = Mathf.Max(maxStep2, combat.CurrentStep); t += Time.deltaTime; yield return null; }
-            for (int i = 0; i < 6; i++) { peak = Mathf.Max(peak, motor.HorizontalSpeed); yield return null; }
+            while (t < 2.6f && maxStep2 < 5) { maxStep2 = Mathf.Max(maxStep2, combat.CurrentStep); t += Time.deltaTime; yield return null; }
             attackHeld = false;
-            Check("화산 연환 5타", combat.ComboLength == 5 && Mathf.Max(maxStep2, combat.CurrentStep) == 5, $"연환 {combat.ComboLength}타, 최고 {Mathf.Max(maxStep2, combat.CurrentStep)}타, {t:0.00}초");
-            Check("암향표 돌진 (마무리 때 가속)", combat.LungeCount == l0 + 1 && peak > motor.settings.runSpeed * 1.4f, $"돌진 {combat.LungeCount - l0}번, 최고 속도 {peak:0.0} m/s");
-            yield return new WaitForSeconds(0.6f);
+            Check("화산 칠매검 연환 5동작", combat.ComboLength == 5 && maxStep2 == 5, $"연환 {combat.ComboLength}동작, 최고 {maxStep2}동작, {t:0.00}초");
+            yield return new WaitForSeconds(0.8f);
 
             // C8b) 타격감: 화산 검법 동작, 맞는 순간 멈춤, 불똥, 적 찌그러짐, 검 궤적, 서서 베면 온몸 동작
             yield return Reset(90f);
@@ -381,6 +390,7 @@ namespace Murim.DebugTools
                 {
                     yield return Reset(90f);
                     combat.SetPath(path);
+                    combat.SetArt(path == SwordPath.Hwasan ? 4 : 3);   // 칠매검 · 태극검
                     var seq = new System.Collections.Generic.List<string>();
                     int longFades = 0;
                     string last = anim.LastAttack; // 앞 시험에서 남은 이름은 세지 않는다 (첫 타는 기본 자세에서 시작해 길게 섞는 게 맞다)
@@ -406,10 +416,10 @@ namespace Murim.DebugTools
                     Check($"{(path == SwordPath.Hwasan ? "화산" : "무당")} 연환이 끊김 없이 이어짐 (마무리 뒤 1타는 이어지는 동작)",
                         loopOk && longFades == 0, $"{string.Join(">", seq).Replace("Atk_", "")}, 길게 섞은 전환 {longFades}번");
                     if (path == SwordPath.Hwasan)
-                        Check("화산 = 찌르기 빛의 바늘 + 매화만개 (다섯 번 찌르고 매화가 핀다)", SwordFx.StabCount - stab0 >= 8 && SwordFx.BloomCount > bloom0 && SwordFx.PetalCount > petal0,
-                              $"바늘 {SwordFx.StabCount - stab0}개, 매화 {SwordFx.BloomCount - bloom0}번, 꽃잎 {SwordFx.PetalCount - petal0}장");
+                        Check("화산 칠매검 = 찌르기 빛의 바늘 (매화만개는 비기 몫으로 아낌)", SwordFx.StabCount - stab0 >= 4 && SwordFx.BloomCount == bloom0,
+                              $"바늘 {SwordFx.StabCount - stab0}개, 매화 {SwordFx.BloomCount - bloom0}번");
                     else
-                        Check("무당 = 둥근 검기, 마무리 때 발밑에 태극", SwordFx.TaijiCount > taiji0 && SwordFx.StabCount == stab0,
+                        Check("무당 태극검 = 둥근 검기, 마무리 때 발밑에 태극", SwordFx.TaijiCount > taiji0 && SwordFx.StabCount == stab0,
                               $"태극 {SwordFx.TaijiCount - taiji0}번, 바늘 {SwordFx.StabCount - stab0}개");
                     yield return new WaitForSeconds(0.8f);
                 }
@@ -450,6 +460,7 @@ namespace Murim.DebugTools
             // C9b) 무당 태극검: 누르고 있으면 마무리 뒤에도 끊김 없이 순환하며 흐름이 쌓여 빨라진다. 태극혜검은 주변 적을 끌어들인다
             yield return Reset(90f);
             combat.SetPath(SwordPath.Mudang);
+            combat.SetArt(3);   // 태극검 (4동작 순환)
             combat.Learn(SkillId.MudangVortex);
             var pulled = SpawnAhead(4.5f, 1.5f);
             float d0 = Vector3.Distance(pulled.Position, motor.transform.position);
@@ -475,6 +486,9 @@ namespace Murim.DebugTools
             Check("태극혜검 끌어들이기", maxPulled >= 1, $"끌어들인 적 최고 {maxPulled}명 (처음 거리 {d0:0.0}m)");
             yield return new WaitForSeconds(1.3f);
             Check("손을 떼고 쉬면 흐름 초기화", combat.Flow == 0, $"흐름 {combat.Flow}");
+            combat.Levels[(int)SkillId.MudangVortex] = 0;
+            combat.Levels[(int)SkillId.JongnamPlunge] = 0;
+            yield return ArtTests();
             combat.SetPath(SwordPath.None);
             combat.AttackInputOverride = null;
 
@@ -489,6 +503,269 @@ namespace Murim.DebugTools
             cameraRig.Pitch = 35f;
             yield return Shot("10_horde");
             spawner.AutoSpawn = false;
+            yield return MapTests();
+        }
+
+        /// <summary>단계 맵 6개: 출발 자리에 서는지, 적이 맵 곳곳에서 나와 플레이어까지 길을 찾는지, 벼랑에 떨어지면 돌아오는지 + 사진</summary>
+        IEnumerator MapTests()
+        {
+            if (director == null || director.maps == null || director.maps.Length == 0) yield break;
+            Log("--- 단계 맵 (단계마다 다른 맵, 점점 넓어진다) ---");
+            yield return Reset(0f);
+            Vector3 homePos = motor.transform.position;
+            Quaternion homeRot = motor.transform.rotation;
+            var cam = Camera.main;
+            float prevArea = 0f;
+            bool growing = true;
+            for (int s = 1; s <= 6; s++)
+            {
+                director.UseMap(s);
+                var map = director.Map;
+                yield return WaitGrounded(3f);
+                yield return new WaitForSeconds(0.3f);
+                bool grounded = map != null && motor.State == PlayerMotor.MoveState.Grounded && Mathf.Abs(motor.transform.position.y - map.spawn.position.y) < 1.5f;
+                int found = 0;
+                for (int k = 0; k < 40; k++) if (spawner.FindSpawnPoint(out _, 6f, 34f)) found++;
+                // 적 여섯이 다가오는가
+                var foes = new System.Collections.Generic.List<Enemy>();
+                for (int k = 0; k < 6; k++)
+                    if (spawner.FindSpawnPoint(out Vector3 ep, 10f, 22f)) foes.Add(spawner.SpawnAt(ep));
+                float d0 = 0f, d1 = 0f;
+                foreach (var e in foes) d0 += Vector3.Distance(e.Position, motor.transform.position);
+                yield return new WaitForSeconds(3f);
+                int alive = 0;
+                foreach (var e in foes) if (e != null && e.gameObject.activeSelf) { d1 += Vector3.Distance(e.Position, motor.transform.position); alive++; }
+                bool approach = foes.Count >= 4 && alive > 0 && d1 / alive < d0 / foes.Count - 4f;
+                float area = map == null ? 0f : (map.areaMax.x - map.areaMin.x) * (map.areaMax.y - map.areaMin.y);
+                if (area <= prevArea) growing = false;
+                prevArea = area;
+                Check($"{s}단계 맵 「{Stages.Get(s).name}」: 출발 자리에 서고, 적이 곳곳에서 나와 다가온다",
+                      grounded && found >= 20 && approach,
+                      $"섰음={grounded} 등장 자리 {found}/40, 적 {foes.Count}명 거리 {(foes.Count > 0 ? d0 / foes.Count : 0):0.0} → {(alive > 0 ? d1 / alive : 0):0.0}m, 넓이 {area:0}㎡");
+                cameraRig.Pitch = 16f;
+                yield return Shot($"30_map{s}");
+                // 내려다본 모습
+                cameraRig.enabled = false;
+                Vector3 c = map.navBounds.center;
+                float span = Mathf.Max(map.areaMax.x - map.areaMin.x, map.areaMax.y - map.areaMin.y);
+                cam.transform.position = new Vector3(c.x, span * 0.62f, map.areaMin.y - span * 0.32f);
+                cam.transform.LookAt(new Vector3(c.x, 0f, c.z + span * 0.06f));
+                yield return Shot($"31_map{s}_top");
+                yield return null;
+                cameraRig.enabled = true;
+                if (s == 5)
+                {
+                    // 섬 사이 구름 바다로 떨어뜨린다 → 마지막으로 딛은 섬으로 돌아와야 한다
+                    var cc = motor.GetComponent<CharacterController>();
+                    cc.enabled = false;
+                    motor.transform.position = map.transform.position + new Vector3(-20f, 1f, -20f);
+                    cc.enabled = true;
+                    yield return new WaitForSeconds(4f);
+                    yield return WaitGrounded(2f);
+                    Vector3 home = map.spawn.position;
+                    Check("벼랑·구름 바다로 떨어지면 마지막으로 딛은 곳으로 돌아온다",
+                          motor.transform.position.y > -1f && Vector3.Distance(motor.transform.position, home) < 16f,
+                          $"위치 {motor.transform.position - map.transform.position}");
+                }
+                spawner.ClearAll();
+            }
+            Check("단계가 오를수록 맵이 넓어진다", growing, $"6단계 넓이 {prevArea:0}㎡");
+            director.UseMap(0);
+            motor.Place(homePos, homeRot);
+            yield return WaitGrounded(2f);
+        }
+
+        /// <summary>문파 검법 15개 + 최종 비기 3개: 검법을 바꾸면 좌클릭 연환 전체가 바뀌고, 검법마다 고유한 쓰임이 있다</summary>
+        IEnumerator ArtTests()
+        {
+            Log("--- 문파 검법 (검법을 바꾸면 좌클릭 연환이 바뀐다) ---");
+            foreach (var path in new[] { SwordPath.Hwasan, SwordPath.Jongnam, SwordPath.Mudang })
+            {
+                string sect = SkillBook.PathName(path);
+                var notes = new StringBuilder();
+                bool allPlayed = true, allStates = true;
+                var firsts = new System.Collections.Generic.HashSet<string>();
+                for (int i = 1; i <= 5; i++)
+                {
+                    yield return Reset(90f);
+                    combat.SetPath(path);
+                    combat.SetArt(i);
+                    var art = combat.Art;
+                    firsts.Add(art.swings[0].anim);
+                    var seen = new System.Collections.Generic.HashSet<string>();
+                    attackHeld = true;
+                    float tt = 0f;
+                    while (tt < 3.2f && seen.Count < art.swings.Length) { if (combat.CurrentAnim != null) seen.Add(combat.CurrentAnim); tt += Time.deltaTime; yield return null; }
+                    attackHeld = false;
+                    bool played = seen.Count == art.swings.Length;
+                    bool states = true;
+                    if (anim != null)
+                        foreach (var sw in art.swings) states &= anim.animator.HasState(1, Animator.StringToHash(sw.anim));
+                    allPlayed &= played; allStates &= states;
+                    notes.Append($"{art.name} {seen.Count}/{art.swings.Length}{(states ? "" : " 동작없음")} · ");
+                    yield return new WaitForSeconds(0.7f);
+                }
+                Check($"{sect} 검법 다섯: 고를 때마다 좌클릭 연환이 통째로 바뀜", allPlayed && firsts.Count == 5, notes.ToString());
+                Check($"{sect} 검법 동작이 모두 들어 있음", allStates, notes.ToString());
+            }
+
+            // 입문 검법 비교 사진 (수수함) ↔ 넷째 검법 (화려함)
+            foreach (var (path, i, shot) in new[] { (SwordPath.Hwasan, 1, "26_tier1_hwasan"), (SwordPath.Hwasan, 4, "26_tier4_hwasan"),
+                                                     (SwordPath.Jongnam, 1, "26_tier1_jongnam"), (SwordPath.Mudang, 1, "26_tier1_mudang") })
+            {
+                yield return Reset(90f);
+                combat.SetPath(path);
+                combat.SetArt(i);
+                SpawnAhead(1.9f); SpawnAhead(2.1f, 0.8f);
+                attackHeld = true;
+                yield return WaitUntilOrTimeout(() => combat.CurrentStep == 2 && combat.CurrentHits > 0, 2f);
+                yield return new WaitForSeconds(0.17f);
+                yield return Shot(shot);
+                attackHeld = false;
+                yield return new WaitForSeconds(0.8f);
+            }
+
+            // 낙화검: 공중에서 좌클릭 = 꽃잎 떨구는 사선 베기, 첫 착지에 발밑 원형 검기
+            yield return Reset(90f);
+            combat.SetPath(SwordPath.Hwasan);
+            combat.SetArt(2);
+            int air0 = combat.AirSlashCount, burst0 = combat.BurstCount;
+            frame.jumpHeld = true; pendingJump = true;
+            yield return WaitState(PlayerMotor.MoveState.Airborne, 0.5f);
+            yield return new WaitForSeconds(0.15f);
+            frame.jumpHeld = false;
+            Press();
+            yield return WaitGrounded(2f);
+            yield return null;
+            Check("낙화검: 공중 베기 → 착지 원형 검기", combat.AirSlashCount == air0 + 1 && combat.BurstCount == burst0 + 1, $"공중 베기 {combat.AirSlashCount - air0}번, 착지 검기 {combat.BurstCount - burst0}번");
+            yield return new WaitForSeconds(0.5f);
+
+            // 매화삼릉검: 마무리 찌르기에 칼끝이 그린 삼각형
+            yield return Reset(90f);
+            combat.SetPath(SwordPath.Hwasan);
+            combat.SetArt(3);
+            int st0 = SwordFx.StabCount;
+            attackHeld = true;
+            yield return WaitUntilOrTimeout(() => combat.CurrentStep == 3, 2f);
+            yield return new WaitForSeconds(0.25f);
+            attackHeld = false;
+            Check("매화삼릉검: 마무리 찌르기 + 삼각형", SwordFx.StabCount - st0 >= 4, $"빛의 바늘 {SwordFx.StabCount - st0}개");
+            yield return new WaitForSeconds(0.6f);
+
+            // 암향잔매검: 0.2초 뒤 같은 선을 잔검이 다시 긋는다
+            yield return Reset(90f);
+            combat.SetPath(SwordPath.Hwasan);
+            combat.SetArt(5);
+            int echo0 = combat.EchoCount;
+            attackHeld = true;
+            yield return new WaitForSeconds(1.2f);
+            attackHeld = false;
+            Check("암향잔매검: 지나간 선에 잔검", combat.EchoCount - echo0 >= 2, $"잔검 {combat.EchoCount - echo0}번");
+            yield return new WaitForSeconds(0.6f);
+
+            // 낙봉검: 공중 좌클릭 = 내려꽂기, 착지 충격파
+            yield return Reset(90f);
+            combat.SetPath(SwordPath.Jongnam);
+            combat.SetArt(4);
+            int pl0 = combat.PlungeCount;
+            frame.jumpHeld = true; pendingJump = true;
+            yield return WaitState(PlayerMotor.MoveState.Airborne, 0.5f);
+            yield return WaitUntilOrTimeout(() => motor.Velocity.y < 1.5f, 1f);
+            frame.jumpHeld = false;
+            Press();
+            yield return WaitGrounded(1.5f);
+            Check("낙봉검: 공중에서 내려꽂기", combat.PlungeCount == pl0 + 1, $"내려꽂기 {combat.PlungeCount - pl0}번");
+            yield return new WaitForSeconds(0.8f);
+
+            // 천강봉로검: 바닥 V자 검흔 → 두 줄 충격파
+            yield return Reset(90f);
+            combat.SetPath(SwordPath.Jongnam);
+            combat.SetArt(5);
+            int sk0 = SwordFx.StreakCount;
+            attackHeld = true;
+            yield return WaitUntilOrTimeout(() => combat.CurrentStep == 3, 3f);
+            yield return new WaitForSeconds(0.5f);
+            attackHeld = false;
+            Check("천강봉로검: V자 검흔 + 두 줄 충격파", SwordFx.StreakCount - sk0 >= 4, $"검흔 {SwordFx.StreakCount - sk0}줄");
+            yield return new WaitForSeconds(0.8f);
+
+            // 회류반검: 감아내는 동안 맞으면 받아넘기고(피해 절반) 되베기가 강해진다
+            yield return Reset(90f);
+            combat.SetPath(SwordPath.Mudang);
+            combat.SetArt(5);
+            int pr0 = combat.ParryCount;
+            float taken0 = health.TotalTaken;
+            Press();
+            yield return WaitUntilOrTimeout(() => combat.ParryActive, 1f);
+            health.Invincible = false;
+            health.TakeDamage(10f);
+            health.Invincible = true;
+            float taken = health.TotalTaken - taken0;
+            health.HealFull();
+            Check("회류반검: 감아내며 받아넘기기 (피해 절반)", combat.ParryCount == pr0 + 1 && taken < 6f, $"받아넘김 {combat.ParryCount - pr0}번, 받은 피해 {taken:0.0}/10");
+            yield return new WaitForSeconds(1f);
+
+            // 최종 비기: 연환 마무리에서 발동 (재사용 대기 중엔 일반 마무리)
+            foreach (var path in new[] { SwordPath.Hwasan, SwordPath.Jongnam, SwordPath.Mudang })
+            {
+                yield return Reset(90f);
+                combat.SetPath(path);
+                combat.SetArt(1);
+                combat.DebugGrantUltimate(true);
+                for (int k = 0; k < 6; k++) SpawnAhead(2f + k * 0.7f, (k % 3 - 1) * 1.6f);
+                SpawnAhead(4.6f, 2.5f);
+                int u0 = combat.UltimateCount, stab = SwordFx.StabCount, streak = SwordFx.StreakCount, taiji = SwordFx.TaijiCount, maxPull = 0;
+                string ultAnim = null;
+                attackHeld = true;
+                Burst(path == SwordPath.Hwasan ? "u_hwasan" : path == SwordPath.Jongnam ? "u_jongnam" : "u_mudang", 30, 0.06f);
+                bool shot = false;
+                float tt = 0f;
+                while (tt < 5f)
+                {
+                    if (combat.UltimateCount > u0)
+                    {
+                        if (ultAnim == null) ultAnim = combat.CurrentAnim;
+                        maxPull = Mathf.Max(maxPull, combat.LastPulled);
+                        if (!combat.IsSwinging || (ultAnim != null && combat.CurrentAnim != ultAnim)) break;
+                    }
+                    if (!shot && combat.UltimateCount > u0 && combat.CurrentAnim == ultAnim && Time.timeScale > 0.5f)
+                    {
+                        shot = true;
+                        StartCoroutine(ShotLater($"27_ult_{path.ToString().ToLower()}", 0.75f));
+                    }
+                    tt += Time.deltaTime;
+                    yield return null;
+                }
+                attackHeld = false;
+                string name = SwordArts.Get(path, 6).name;
+                bool cd = combat.UltimateCooldown > 0f && !combat.UltimateReady;
+                if (path == SwordPath.Hwasan)
+                    Check($"최종 비기 {name}: 연환 마무리에서 발동, 스물네 갈래 붉은 검영", combat.UltimateCount == u0 + 1 && SwordFx.StabCount - stab >= 24 && cd,
+                          $"발동 {combat.UltimateCount - u0}번 ({ultAnim}), 검영 {SwordFx.StabCount - stab}개, 대기 {combat.UltimateCooldown:0.0}초");
+                else if (path == SwordPath.Jongnam)
+                    Check($"최종 비기 {name}: 한 바퀴 돌아 내려찍기, 서른여섯 방위 검흔", combat.UltimateCount == u0 + 1 && SwordFx.StreakCount - streak >= 36 && cd,
+                          $"발동 {combat.UltimateCount - u0}번 ({ultAnim}), 검흔 {SwordFx.StreakCount - streak}줄");
+                else
+                    Check($"최종 비기 {name}: 작은 원으로 끌어당기고 큰 원으로 쓸어냄", combat.UltimateCount == u0 + 1 && SwordFx.TaijiCount - taiji >= 2 && maxPull >= 1 && cd,
+                          $"발동 {combat.UltimateCount - u0}번 ({ultAnim}), 태극 {SwordFx.TaijiCount - taiji}번, 끌어당김 {maxPull}명");
+                // 재사용 대기 중엔 일반 마무리
+                if (path == SwordPath.Mudang)
+                {
+                    int u1 = combat.UltimateCount;
+                    attackHeld = true;
+                    yield return new WaitForSeconds(2.4f);
+                    attackHeld = false;
+                    Check("비기 재사용 대기 중엔 그 검법의 일반 마무리", combat.UltimateCount == u1, $"대기 {combat.UltimateCooldown:0.0}초, 추가 발동 {combat.UltimateCount - u1}번");
+                }
+                combat.DebugGrantUltimate(false);
+                yield return new WaitForSeconds(1f);
+            }
+        }
+
+        IEnumerator ShotLater(string name, float delay)
+        {
+            yield return new WaitForSeconds(delay);
+            yield return Shot(name);
         }
 
         bool shotCombo;
@@ -960,24 +1237,126 @@ namespace Murim.DebugTools
             yield return Shot("11_elite");
             spawner.ClearAll();
 
-            // F2) 처치 목표 달성 → 클리어 화면
+            // F2) 제목 화면(진영·문파·단계)과 수련(스킬트리)
             Check("시작 상태는 전투 중", flow.State == GameFlow.Phase.Playing, flow.State.ToString());
-            // 제목 화면(문파 선택)을 띄워 찍고 다시 전투로
             flow.DebugShowTitle();
             yield return new WaitForSecondsRealtime(0.2f);
             yield return Shot("00_title_sect");
             yield return null;
-            Check("제목 화면 = 문파 선택", flow.State == GameFlow.Phase.Title && GameUi.Modal, flow.State.ToString());
-            flow.BeginPlay();
+            flow.SelectFaction(1);
+            Check("제목 화면 = 정파만 열림 (마교는 준비 중)", flow.State == GameFlow.Phase.Title && GameUi.Modal && flow.Faction == 0, $"state={flow.State} 진영={flow.Faction}");
+            {
+                var before = flow.SelectedSect;
+                flow.SelectSect(SwordPath.Jongnam);
+                Check("제목 화면 문파 선택", flow.SelectedSect == SwordPath.Jongnam, $"selected={flow.SelectedSect}");
+                flow.SelectSect(SwordPath.Hwasan);
+                flow.SelectStage(3);
+                Check("돌파 전에는 1단계만 고를 수 있음", flow.SelectedStage == 1, $"단계={flow.SelectedStage}");
+            }
+            Progress.Data.merit = 400;
+            float dm0 = SkillTree.DamageMul;
+            bool boughtAtk = SkillTree.Buy(SkillTree.Nodes["atk1"], SwordPath.Hwasan);
+            bool farBlocked = SkillTree.Blocked(SkillTree.Nodes["atk3"], SwordPath.Hwasan) != null;
+            bool artBlocked = SkillTree.Blocked(SkillTree.Nodes["art2"], SwordPath.Hwasan) != null;
+            Check("스킬트리: 가운데에서 이어진 칸만, 검법은 단계 돌파 뒤", boughtAtk && SkillTree.DamageMul > dm0 && farBlocked && artBlocked && Progress.Data.merit == 360,
+                  $"검력Ⅰ 구매={boughtAtk} 피해 ×{SkillTree.DamageMul:0.00} 먼 칸 막힘={farBlocked} 검법 막힘={artBlocked} 남은 공적 {Progress.Data.merit}");
+            flow.OpenTree();
+            yield return new WaitForSecondsRealtime(0.2f);
+            yield return Shot("00b_skill_tree");
+            Check("수련 화면", flow.State == GameFlow.Phase.Tree, flow.State.ToString());
+            flow.CloseTree();
+            flow.DebugResume();
             yield return null;
-            spawner.DebugAddKills(spawner.settings.killGoal - spawner.Kills);
-            yield return null;
-            yield return null;
-            Check("100명 처치 → 클리어", flow.State == GameFlow.Phase.Cleared && Time.timeScale == 0f && GameUi.Modal, $"state={flow.State} kills={spawner.Kills}");
-            yield return new WaitForEndOfFrame();
-            ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "12_clear.png"));
-            yield return null;
-            yield return null;
+
+            if (director != null)
+            {
+                Log("--- 단계 (10분 → 보스, 무기·기연) ---");
+                yield return Reset(0f);
+                float r1 = spawner.RateCurve(1f), r9 = spawner.RateCurve(9f);
+                Check("등장 빈도: 9분이 1분보다 훨씬 많음", r9 > r1 * 3f, $"1분 ×{r1:0.00} → 9분 ×{r9:0.00}");
+                Check("단계가 오를수록 적이 강해짐", Stages.Get(6).hp > Stages.Get(1).hp * 5f && Stages.Get(6).damage > Stages.Get(1).damage * 2f && Stages.Get(6).rate > Stages.Get(1).rate,
+                      $"6단계 체력 ×{Stages.Get(6).hp} 공격 ×{Stages.Get(6).damage} 빈도 ×{Stages.Get(6).rate}");
+
+                // 상자 → 무기 (등급)
+                Vector3 fwd = cameraRig.transform.forward; fwd.y = 0f; fwd.Normalize();
+                int ch0 = director.ChestsOpened, wf0 = director.WeaponsFound;
+                director.SpawnChestAt(motor.transform.position + fwd * 1.2f);
+                yield return new WaitForSeconds(0.3f);
+                Check("보물 상자 → 무기", director.ChestsOpened == ch0 + 1 && director.WeaponsFound == wf0 + 1, $"상자 {director.ChestsOpened - ch0}개, 무기 {director.WeaponsFound - wf0}개, 들고 있는 {combat.Weapon}");
+                float d0 = combat.Damage;
+                director.TakeWeapon(Grade.Epic);
+                yield return null;
+                yield return null;
+                var wfx = combat.GetComponent<WeaponFx>();
+                Check("에픽 무기: 공격력 증가 + 칼에 등급 빛", combat.Weapon == Grade.Epic && combat.Damage > d0 * 1.1f && (wfx == null || (wfx.Shown == Grade.Epic && wfx.GlowOn && wfx.AuraOn)),
+                      $"공격력 {d0:0} → {combat.Damage:0}, 빛={(wfx != null ? wfx.GlowOn.ToString() : "없음")} 가루={(wfx != null ? wfx.AuraOn.ToString() : "없음")}");
+                yield return new WaitForSeconds(0.4f);
+                yield return Shot("22_weapon_epic");
+                director.TakeWeapon(Grade.Myth);
+                yield return new WaitForSeconds(0.5f);
+                yield return Shot("22_weapon_myth");
+
+                // 에픽 몬스터 (금빛 테두리) → 잡으면 무기
+                var epic = director.SpawnEpic();
+                if (epic == null) epic = spawner.SpawnAt(motor.transform.position + fwd * 6f, EnemyKind.Epic);
+                epic.transform.position = motor.transform.position + fwd * 5f;
+                yield return new WaitForSeconds(0.6f);
+                Check("에픽 몬스터 = 금빛 테두리", epic.IsEpic && epic.OutlineOn, $"테두리={epic.OutlineOn} hp={epic.MaxHp:0}");
+                yield return Shot("23_epic_monster");
+                int wm0 = director.WeaponsOnMap;
+                epic.TakeDamage(999999f, fwd, 1f);
+                yield return null;
+                Check("에픽 몬스터를 잡으면 무기가 떨어짐", director.WeaponsOnMap == wm0 + 1, $"떨어진 무기 {director.WeaponsOnMap - wm0}개");
+
+                // 기연: 두 칸까지, 셋째는 바꿀 칸을 고른다
+                var boonLog = new StringBuilder();
+                for (int b = 0; b < 3; b++)
+                {
+                    int had = (combat.Boons[0] != Boon.None ? 1 : 0) + (combat.Boons[1] != Boon.None ? 1 : 0);
+                    director.SpawnBoonAt(motor.transform.position + fwd * 1.0f);
+                    float bt = Time.realtimeSinceStartup;
+                    while (Time.realtimeSinceStartup - bt < 1.5f && !director.ChoosingBoon
+                           && (combat.Boons[0] != Boon.None ? 1 : 0) + (combat.Boons[1] != Boon.None ? 1 : 0) == had)
+                        yield return null;
+                    boonLog.Append($"[{b}] {combat.Boons[0]},{combat.Boons[1]} 남은 자리 {director.BoonsOnMap} 고름={director.ChoosingBoon} ts={Time.timeScale:0.0} ");
+                }
+                Check("기연 두 칸이 차고, 셋째는 고르기", combat.Boons[0] != Boon.None && combat.Boons[1] != Boon.None && director.ChoosingBoon && GameUi.Modal,
+                      boonLog.ToString());
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "24_boon_choice.png"));
+                yield return null;
+                var keep0 = combat.Boons[0];
+                director.ChooseBoon(1);
+                Check("기연 바꾸기 뒤 전투 재개", !GameUi.Modal && Time.timeScale == 1f && combat.Boons[0] == keep0 && !director.ChoosingBoon, $"{combat.Boons[0]}, {combat.Boons[1]}");
+
+                // 10분 → 잔챙이 사라지고 보스
+                yield return Reset(0f);
+                director.ClearPickups();
+                for (int k = 0; k < 6; k++) SpawnAhead(6f + k, k - 2.5f);
+                yield return null;
+                spawner.DebugSetElapsed(spawner.settings.stageDuration);
+                var boss = director.SummonBoss();
+                yield return null;
+                Check("10분 → 잔챙이가 물러나고 보스 등장", boss != null && boss.IsBoss && director.DismissedAtBoss >= 6 && spawner.AliveCount == 1 && spawner.BossPhase,
+                      $"물러난 적 {director.DismissedAtBoss}, 남은 적 {spawner.AliveCount}, 보스 hp {boss.MaxHp:0} ({boss.Title})");
+                boss.transform.position = motor.transform.position + fwd * 7f;
+                yield return new WaitForSeconds(1.2f);
+                yield return Shot("25_boss");
+                int merit0 = director.RunMerit;
+                boss.TakeDamage(9999999f, fwd, 1f);
+                yield return WaitUntilOrTimeout(() => flow.State == GameFlow.Phase.Tree, 4f);
+                Check("보스를 잡으면 단계 돌파 → 곧장 수련(스킬트리) 화면", flow.State == GameFlow.Phase.Tree && flow.AfterClear && Time.timeScale == 0f && GameUi.Modal && Progress.Data.cleared >= 1,
+                      $"state={flow.State} 돌파={Progress.Data.cleared}");
+                Check("공적: 적마다 쌓이고 단계가 끝나면 저장", flow.BankedMerit >= merit0 + spawner.settings.meritBoss && Progress.Data.merit >= flow.BankedMerit,
+                      $"이번 판 +{flow.BankedMerit}, 모은 공적 {Progress.Data.merit}");
+                Check("돌파하면 무기·기연을 들고 감, 다음 검법이 열림", Progress.Weapon == combat.Weapon && Progress.BoonAt(0) == combat.Boons[0]
+                      && SkillTree.Blocked(SkillTree.Nodes["art2"], SwordPath.Hwasan) != "1단계를 돌파하면 수련할 수 있다",
+                      $"무기 {Progress.Weapon}, 기연 {Progress.BoonAt(0)}, 검법2 {SkillTree.Blocked(SkillTree.Nodes["art2"], SwordPath.Hwasan) ?? "익힐 수 있음"}");
+                yield return new WaitForEndOfFrame();
+                ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "12_clear.png"));
+                yield return null;
+                yield return null;
+            }
             phase = 1;
             flow.Restart(); // 씬이 다시 불리고 AfterClearRestart()로 이어진다
         }
@@ -999,6 +1378,8 @@ namespace Murim.DebugTools
             health.TakeDamage(99999f);
             yield return new WaitForSecondsRealtime(1.7f); // 쓰러지는 동작 뒤 결과 화면
             Check("체력 0 → 패배", flow.State == GameFlow.Phase.Defeated && Time.timeScale == 0f, $"state={flow.State}");
+            Check("패배하면 무기·기연을 잃고 공적은 남음", Progress.Weapon == Grade.Normal && Progress.BoonAt(0) == Boon.None && Progress.Data.merit > 0,
+                  $"무기 {Progress.Weapon}, 기연 {Progress.BoonAt(0)}, 공적 {Progress.Data.merit}");
             yield return new WaitForEndOfFrame();
             ScreenCapture.CaptureScreenshot(Path.Combine(outDir, "13_defeat.png"));
             yield return null;

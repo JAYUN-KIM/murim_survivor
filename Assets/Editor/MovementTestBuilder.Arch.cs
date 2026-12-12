@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
@@ -39,6 +39,16 @@ public static partial class MovementTestBuilder
         { "Paper",       new ArchSpec("Paper", 1f, 1f, Color.white) },
         { "Paint_Green", new ArchSpec("PaintGreen", 1f, 1f, Color.white, null, 1f, 0.15f) },
         { "Paint_Blue",  new ArchSpec("PaintBlue", 1f, 1f, Color.white, null, 1f, 0.15f) },
+        // 단계 맵 (2026-12-12)
+        { "Dirt",        new ArchSpec("Dirt", 0.25f, 0.25f, Color.white, "Dirt_n", 0.8f, 0.05f) },
+        { "Grass",       new ArchSpec("Grass", 0.25f, 0.25f, Color.white, "Grass_n", 0.6f, 0.04f) },
+        { "Rock",        new ArchSpec("Rock", 0.25f, 0.25f, new Color(0.62f, 0.62f, 0.65f), "Rock_n", 1.0f, 0.08f) },
+        { "Cobble",      new ArchSpec("Cobble", 1f / 3f, 1f / 3f, Color.white, "Cobble_n", 0.9f, 0.08f) },
+        { "Paving",      new ArchSpec("Paving", 0.25f, 0.25f, new Color(0.62f, 0.60f, 0.60f), "Paving_n", 0.7f, 0.12f) },
+        { "Stone_Dark",  new ArchSpec("Stone", 0.5f, 0.5f, new Color(0.42f, 0.42f, 0.45f), "Stone_n", 1.0f, 0.08f) },
+        { "Wood_Plank",  new ArchSpec("Wood", 1f, 0.5f, new Color(0.82f, 0.76f, 0.70f), "Wood_n", 0.5f, 0.08f) },
+        { "Bark_Dark",   new ArchSpec("Wood", 1f, 0.5f, new Color(0.38f, 0.32f, 0.28f), "Wood_n", 0.8f, 0.05f) },
+        { "Plaster_Dark", new ArchSpec("Plaster", 0.5f, 0.5f, new Color(0.30f, 0.26f, 0.26f), "Plaster_n", 0.6f, 0.04f) },
     };
 
     /// <summary>Unity 쪽 단색 재질(Lit) 이름 → 바꿔 낄 건물 재질 이름 (Block 용)</summary>

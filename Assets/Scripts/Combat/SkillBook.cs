@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 namespace Murim.Combat
@@ -36,6 +36,16 @@ namespace Murim.Combat
         QiMagnet,      // 흡기공: 경험치 끌어오는 범위
     }
 
+    /// <summary>판 안 레벨업(로그라이크)에서 오르는 능력치: 이 넷뿐이다 (기술은 스킬트리·검법에서)</summary>
+    public enum RunStat { Move, SwordSpeed, Qi, Lightness }
+
+    public class RunStatDef
+    {
+        public RunStat id;
+        public string name, summary, perLevel, icon;
+        public int maxLevel = 8;
+    }
+
     public class SectDef
     {
         public SwordPath id;
@@ -57,20 +67,23 @@ namespace Murim.Combat
         public System.Func<int, string> levelText; // 해당 레벨이 되면 얻는 것
     }
 
-    /// <summary>문파·무공 목록과 레벨별 설명. 수치는 PlayerCombat·CombatSettings에서 조정한다.</summary>
+    /// <summary>
+    /// 문파 목록, 판 안 능력치(레벨업), 숨은 무공 효과 목록.
+    /// 숨은 무공(SkillId)은 이제 레벨업에 나오지 않는다: 검법·기연·자동 점검이 켜는 효과의 이름표로만 쓴다.
+    /// </summary>
     public static class SkillBook
     {
         public static readonly SectDef[] Sects =
         {
             new SectDef { id = SwordPath.Hwasan, name = "화산파", art = "매화검법", color = new Color(1f, 0.55f, 0.7f),
                 summary = "매화가 흩날리듯 빠르게. 누구보다 먼저 벤다",
-                traits = "휘두르는 속도 +15% · 5타 연환 · 마무리 2연속 회전베기" },
+                traits = "휘두르는 속도 +15% · 짧게 멈췄다가 검끝을 터뜨린다 · 찌르기와 매화" },
             new SectDef { id = SwordPath.Jongnam, name = "종남파", art = "천하삼십육검", color = new Color(1f, 0.62f, 0.3f),
                 summary = "양손으로 검을 쥐고 무겁고 진중하게. 한 방 한 방이 강하다",
-                traits = "피해 +60% · 범위 +25% · 크게 밀쳐냄 · 속도 -15% · 마무리 충격파" },
+                traits = "피해 +60% · 범위 +25% · 크게 밀쳐냄 · 속도 -15% · 땅을 울리는 충격파" },
             new SectDef { id = SwordPath.Mudang, name = "무당파", art = "태극검", color = new Color(0.55f, 0.85f, 1f),
                 summary = "물 흐르듯 부드럽게. 멈추지 않고 이어 갈수록 빨라진다",
-                traits = "넓은 원을 그리는 4타가 끊김 없이 순환 · 이어 벨 때마다 흐름 +1 (속도·피해 +6%씩, 최대 5)" },
+                traits = "원을 그리며 끊김 없이 순환 · 이어 벨 때마다 흐름 +1 (속도·피해 +6%씩, 최대 5) · 받아넘기기" },
         };
 
         public static SectDef Sect(SwordPath p)
@@ -81,8 +94,32 @@ namespace Murim.Combat
 
         public static string PathName(SwordPath p) => Sect(p)?.name ?? "무명 검객";
 
-        /// <summary>문파 해금 여부 (거점 업그레이드 트리가 생기면 거기서 연다. 지금은 모두 열림)</summary>
+        /// <summary>문파 해금 여부 (정파 세 문파는 모두 열림)</summary>
         public static bool SectUnlocked(SwordPath p) => true;
+
+        public static readonly RunStatDef[] Stats =
+        {
+            new RunStatDef { id = RunStat.Move, name = "신법", summary = "사람의 속도: 걷고 달리는 몸이 가벼워진다", perLevel = "이동 속도 +6%", icon = "LightBody" },
+            new RunStatDef { id = RunStat.SwordSpeed, name = "검속", summary = "검의 속도: 칼이 더 빨리 돌아온다", perLevel = "휘두르는 속도 +7%", icon = "SwordSpeed" },
+            new RunStatDef { id = RunStat.Qi, name = "기", summary = "기의 크기: 검이 닿는 범위와 검기가 커진다", perLevel = "사거리 +8%, 각도 +6°, 검기 크기 +8%", icon = "SwordReach" },
+            new RunStatDef { id = RunStat.Lightness, name = "경공", summary = "경공의 높이: 더 높이 뛰고 더 높이 솟는다", perLevel = "점프·경공 도약 높이 +8%", icon = "FallingFlower" },
+        };
+
+        public static RunStatDef Stat(RunStat s) => Stats[(int)s];
+
+        /// <summary>레벨업 선택지: 네 능력치 중 최고 레벨이 아닌 것에서 무작위 count개</summary>
+        public static List<RunStat> RollStats(int[] levels, int count, System.Random rng)
+        {
+            var open = new List<RunStat>();
+            foreach (var d in Stats) if (levels[(int)d.id] < d.maxLevel) open.Add(d.id);
+            for (int i = open.Count - 1; i > 0; i--)
+            {
+                int j = rng.Next(i + 1);
+                (open[i], open[j]) = (open[j], open[i]);
+            }
+            if (open.Count > count) open.RemoveRange(count, open.Count - count);
+            return open;
+        }
 
         public static readonly SkillDef[] All =
         {
