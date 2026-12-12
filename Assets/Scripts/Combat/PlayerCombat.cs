@@ -342,7 +342,7 @@ namespace Murim.Combat
             if (trail != null)
             {
                 Color tc = FxColor;
-                tc.a *= Mathf.Lerp(0.55f, 1f, (TierK - 0.6f) / 0.55f);
+                tc.a *= Mathf.Lerp(0.85f, 1f, (TierK - 0.6f) / 0.55f);
                 trail.color = tc;
             }
             if (cur.spin && visual != null)
@@ -586,7 +586,7 @@ namespace Murim.Combat
         {
             Color col = FxColor;
             float tk = TierK;
-            Color soft = col; soft.a *= Mathf.Lerp(0.55f, 1f, (tk - 0.6f) / 0.55f);
+            Color soft = col; soft.a *= Mathf.Lerp(0.85f, 1f, (tk - 0.6f) / 0.55f);   // 입문 검법도 또렷하게 (뒤 검법은 더 두툼하고 문양이 붙는다)
             if (thrust)
             {
                 Vector3 from = Chest + Vector3.up * 0.3f + dir * 0.45f;
@@ -609,7 +609,7 @@ namespace Murim.Combat
             float life = cur.spin ? 0.26f : Path == SwordPath.Mudang ? 0.24f : Path == SwordPath.Jongnam ? 0.2f : 0.15f;
             if (cur.pattern == HitPattern.Heaven36 && k == 1) life = 0.3f;
             SlashEffect.Spawn(Chest + Vector3.up * (k * 0.15f), dir, range, arc, soft, Glow, life * Mathf.Lerp(0.8f, 1.15f, tk - 0.6f),
-                              Mathf.Clamp(roll, -55f, 55f), sweep, thick * tk);
+                              Mathf.Clamp(roll, -55f, 55f), sweep, thick * Mathf.Lerp(0.85f, 1.35f, (tk - 0.6f) / 0.55f));
             switch (cur.pattern)
             {
                 case HitPattern.Plum24:
@@ -840,7 +840,7 @@ namespace Murim.Combat
             go.layer = GameLayers.Player;
             go.AddComponent<MeshFilter>().sharedMesh = SlashEffect.CrescentMesh(1f, 110f, PathColor);
             var r = go.AddComponent<MeshRenderer>();
-            r.sharedMaterial = Glow;
+            r.sharedMaterials = FxLib.Pair(FxLib.Trace, Glow);
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             r.receiveShadows = false;
             var tr = go.AddComponent<TrailRenderer>();

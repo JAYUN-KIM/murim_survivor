@@ -36,7 +36,7 @@ namespace Murim.Combat
             fx.mf = go.AddComponent<MeshFilter>();
             fx.mf.sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = mat;
+            if (kind == Kind.Stab) mr.sharedMaterials = FxLib.Pair(FxLib.Trace, mat); else mr.sharedMaterial = mat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
             fx.baseCols = mesh.colors;
@@ -68,25 +68,30 @@ namespace Murim.Combat
 
         static Mesh StabMesh(Color color)
         {
-            // 길이 1(+Z), 폭은 X. 밑동에서 0.12 지점이 가장 넓은 마름모 바늘 두 겹 (빛무리 + 하얀 심)
+            // 길이 1(+Z), 폭은 X. 빛줄기 그림(FxLib.Trace)을 입힌 띠 세 겹: 넓은 빛무리 · 문파 색 몸통 · 하얀 심.
+            // 그림 가로 = 길이 방향 (밝은 머리가 칼끝 쪽 2/3), 세로 = 폭.
             Color v = Vivid(color);
+            Color hot = Color.Lerp(v, Color.white, 0.45f);
             var verts = new System.Collections.Generic.List<Vector3>();
+            var uvs = new System.Collections.Generic.List<Vector2>();
             var cols = new System.Collections.Generic.List<Color>();
             var tris = new System.Collections.Generic.List<int>();
-            void Diamond(float w, float back, Color c, Color tipC)
+            void Band(float w, Color c, float vh)
             {
                 int o = verts.Count;
-                verts.Add(new Vector3(0f, 0f, -back)); cols.Add(new Color(c.r, c.g, c.b, 0f));
-                verts.Add(new Vector3(-w, 0f, 0.12f)); cols.Add(new Color(c.r, c.g, c.b, 0f));
-                verts.Add(new Vector3(0f, 0f, 0.12f)); cols.Add(c);
-                verts.Add(new Vector3(w, 0f, 0.12f)); cols.Add(new Color(c.r, c.g, c.b, 0f));
-                verts.Add(new Vector3(0f, 0f, 1f)); cols.Add(tipC);
-                tris.AddRange(new[] { o, o + 1, o + 2, o, o + 2, o + 3, o + 1, o + 4, o + 2, o + 2, o + 4, o + 3 });
+                verts.Add(new Vector3(-w, 0f, -0.05f)); uvs.Add(new Vector2(0.02f, 0.5f - vh));
+                verts.Add(new Vector3(w, 0f, -0.05f)); uvs.Add(new Vector2(0.02f, 0.5f + vh));
+                verts.Add(new Vector3(w, 0f, 1f)); uvs.Add(new Vector2(0.98f, 0.5f + vh));
+                verts.Add(new Vector3(-w, 0f, 1f)); uvs.Add(new Vector2(0.98f, 0.5f - vh));
+                for (int k = 0; k < 4; k++) cols.Add(c);
+                tris.AddRange(new[] { o, o + 2, o + 1, o, o + 3, o + 2 });
             }
-            Diamond(0.16f, 0.05f, new Color(v.r, v.g, v.b, 0.55f), new Color(v.r, v.g, v.b, 0f));
-            Diamond(0.035f, 0.02f, new Color(1f, 1f, 1f, 1f), new Color(1f, 1f, 1f, 0.15f));
+            float a0 = Mathf.Clamp01(color.a);
+            Band(0.5f, new Color(v.r, v.g, v.b, 0.6f * a0), 0.2f);
+            Band(0.2f, new Color(hot.r, hot.g, hot.b, a0), 0.1f);
+            Band(0.08f, new Color(1f, 1f, 1f, Mathf.Min(1f, a0 + 0.2f)), 0.07f);
             var m = new Mesh { name = "Stab" };
-            m.SetVertices(verts); m.SetColors(cols); m.SetTriangles(tris, 0);
+            m.SetVertices(verts); m.SetUVs(0, uvs); m.SetColors(cols); m.SetTriangles(tris, 0);
             m.RecalculateBounds();
             return m;
         }

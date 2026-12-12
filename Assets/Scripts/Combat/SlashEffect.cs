@@ -33,10 +33,10 @@ namespace Murim.Combat
             var s = go.AddComponent<SlashEffect>();
             s.mf = go.AddComponent<MeshFilter>();
             var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = mat;
+            mr.sharedMaterials = FxLib.Pair(FxLib.Trace, mat);
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
-            s.duration = duration * 1.3f;
+            s.duration = duration * 1.6f;
             s.ring = arcDeg >= 359f;
             float sign = 1f;
             if (sweep.sqrMagnitude > 1e-4f && Vector3.Dot(sweep, rot * Vector3.right) < 0f) sign = -1f;
@@ -74,6 +74,9 @@ namespace Murim.Combat
             return m;
         }
 
+        /// <summary>날아가는 검기·초승달에 입힐 재질 (빛줄기 그림)</summary>
+        public static Material TracedMaterial(Material glow) => FxLib.Get(FxLib.Trace, glow);
+
         static Color Vivid(Color c)
         {
             float mx = Mathf.Max(c.r, Mathf.Max(c.g, c.b, 1e-3f));
@@ -81,21 +84,27 @@ namespace Murim.Combat
         }
 
         /// <param name="sign">+1 = 왼쪽에서 오른쪽(+X)으로 그어짐, -1 = 반대, 0 = 좌우 대칭 (날아가는 검기)</param>
+        /// <remarks>
+        /// 빛줄기 그림(FxLib.Trace)을 활 모양 띠에 입힌다: 그림 가로 = 칼이 지나간 순서(뒤끝 → 앞끝, 밝은 머리가 앞쪽 2/3),
+        /// 세로 = 띠 너비(가운데 하얀 심 + 부드러운 빛무리). 세 겹: 넓고 옅은 빛무리 · 문파 색 몸통 · 바깥 가장자리의 하얀 날.
+        /// </remarks>
         static Mesh Build(float radius, float arcDeg, Color color, float sign, float thickness,
                           out Color[] colsOut, out float[] alongOut, out int[] layerOut)
         {
             bool ring = arcDeg >= 359f;
-            int seg = Mathf.Max(10, Mathf.CeilToInt(arcDeg / 4f));
+            int seg = Mathf.Max(12, Mathf.CeilToInt(arcDeg / 3f));
             int per = seg + 1;
-            const int K = 7;   // 한 줄에 정점 7개: 빛무리 안·가운데·바깥, 초승달 안·바깥, 날 안·바깥
+            const int K = 6;   // 한 줄에 정점 6개: 빛무리 안·바깥, 몸통 안·바깥, 날 안·바깥
             var verts = new Vector3[per * K];
+            var uvs = new Vector2[verts.Length];
             var cols = new Color[verts.Length];
             var al = new float[verts.Length];
             var ly = new int[verts.Length];
-            var tris = new int[seg * 4 * 6];
+            var tris = new int[seg * 3 * 6];
             float start = -arcDeg * 0.5f;
             Color vivid = Vivid(color);
-            Color hot = Color.Lerp(vivid, Color.white, 0.35f);
+            Color hot = Color.Lerp(vivid, Color.white, 0.45f);
+            float a0 = Mathf.Clamp01(color.a);
             for (int i = 0; i <= seg; i++)
             {
                 float u = (float)i / seg;
@@ -103,42 +112,37 @@ namespace Murim.Combat
                 Vector3 d = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a));
                 // 칼이 지나간 순서 (0 = 뒤끝 → 1 = 앞끝)
                 float w = sign > 0f ? u : sign < 0f ? 1f - u : 0.5f;
-                // 두께: 앞쪽에서 가장 두툼하고 뒤끝은 바늘처럼 (대칭형은 가운데가 두툼)
+                // 그림 가로 자리: 뒤끝(0.04) → 밝은 머리(0.68) → 앞끝(0.97). 대칭형은 가운데가 머리
+                float tx = ring ? 0.68f : sign == 0f ? 0.68f - 0.62f * Mathf.Abs(2f * u - 1f) : Mathf.Lerp(0.04f, 0.97f, w);
+                // 두께: 앞쪽이 두툼하고 뒤끝은 가늘게
                 float body = ring ? 1f
-                    : sign == 0f ? Mathf.Pow(Mathf.Max(0f, Mathf.Sin(Mathf.PI * u)), 0.8f)
-                    : Mathf.Pow(Mathf.Max(0f, Mathf.Sin(Mathf.PI * Mathf.Pow(w, 1.7f))), 0.9f);
-                float thick = radius * (ring ? 0.1f : 0.17f) * body * thickness;
-                float R = radius * (ring ? 1f : 0.97f + 0.03f * body);
-                float edgeW = Mathf.Max(0.012f, thick * 0.16f);
+                    : sign == 0f ? Mathf.Pow(Mathf.Max(0f, Mathf.Sin(Mathf.PI * u)), 0.7f)
+                    : Mathf.Lerp(0.25f, 1f, Mathf.Pow(Mathf.Max(0f, Mathf.Sin(Mathf.PI * Mathf.Pow(w, 1.5f))), 0.8f));
+                float thick = radius * (ring ? 0.16f : 0.26f) * body * thickness;
+                float R = radius;
+                float edgeW = Mathf.Max(0.03f, thick * 0.35f);
                 int b = i * K;
-                verts[b + 0] = d * (R - thick * 2.2f);
-                verts[b + 1] = d * (R - thick * 0.6f);
-                verts[b + 2] = d * (R + radius * 0.05f * body);
-                verts[b + 3] = d * (R - thick);
-                verts[b + 4] = d * R;
-                verts[b + 5] = d * (R - edgeW);
-                verts[b + 6] = d * (R + radius * 0.006f);
-                float edge = ring ? 1f : Mathf.Clamp01(body * 1.4f);
-                cols[b + 0] = new Color(vivid.r, vivid.g, vivid.b, 0f);
-                cols[b + 1] = new Color(vivid.r, vivid.g, vivid.b, 0.32f * body);
-                cols[b + 2] = new Color(vivid.r, vivid.g, vivid.b, 0f);
-                cols[b + 3] = new Color(vivid.r, vivid.g, vivid.b, 0.05f);
-                cols[b + 4] = new Color(hot.r, hot.g, hot.b, 0.95f * edge);
-                cols[b + 5] = new Color(1f, 1f, 1f, 0.25f * edge);
-                cols[b + 6] = new Color(1f, 1f, 1f, edge);
+                // 빛무리 (넓게) · 몸통 · 하얀 날 — 그림 세로 0.3~0.7 (심이 가운데)
+                verts[b + 0] = d * (R - thick * 2.6f); verts[b + 1] = d * (R + thick * 0.9f);
+                verts[b + 2] = d * (R - thick * 1.25f); verts[b + 3] = d * (R + thick * 0.25f);
+                verts[b + 4] = d * (R - edgeW); verts[b + 5] = d * (R + edgeW);
                 for (int k = 0; k < K; k++)
                 {
+                    float vh = k < 2 ? 0.2f : k < 4 ? 0.11f : 0.08f;   // 빛무리는 그림 세로 0.3~0.7, 몸통·날은 심 둘레만 (꽉 차 보이게)
+                    uvs[b + k] = new Vector2(tx, (k & 1) == 0 ? 0.5f - vh : 0.5f + vh);
                     al[b + k] = ring ? u : w;
-                    ly[b + k] = k < 3 ? 0 : k < 5 ? 1 : 2;
+                    ly[b + k] = k / 2;
                 }
+                float tail = ring ? 1f : sign == 0f ? 1f : Mathf.Lerp(0.35f, 1f, w);   // 뒤끝은 옅게
+                cols[b + 0] = cols[b + 1] = new Color(vivid.r, vivid.g, vivid.b, 0.55f * a0 * tail);
+                cols[b + 2] = cols[b + 3] = new Color(hot.r, hot.g, hot.b, 1f * a0 * tail);
+                cols[b + 4] = cols[b + 5] = new Color(1f, 1f, 1f, Mathf.Min(1f, 0.9f * a0 + 0.2f) * tail);
                 if (i < seg)
                 {
-                    int q = i * 24, n = b + K;
-                    // 빛무리 안쪽 반, 바깥쪽 반, 초승달, 하얀 날
-                    int[][] quads = { new[] { b + 0, b + 1 }, new[] { b + 1, b + 2 }, new[] { b + 3, b + 4 }, new[] { b + 5, b + 6 } };
-                    for (int k = 0; k < 4; k++)
+                    int q = i * 18, n = b + K;
+                    for (int k = 0; k < 3; k++)
                     {
-                        int v0 = quads[k][0], v1 = quads[k][1], o = q + k * 6;
+                        int v0 = b + k * 2, v1 = v0 + 1, o = q + k * 6;
                         tris[o] = v0; tris[o + 1] = v1; tris[o + 2] = v1 + K;
                         tris[o + 3] = v0; tris[o + 4] = v1 + K; tris[o + 5] = v0 + K;
                     }
@@ -147,7 +151,7 @@ namespace Murim.Combat
             colsOut = cols;
             alongOut = al;
             layerOut = ly;
-            var m = new Mesh { name = "Slash", vertices = verts, colors = cols, triangles = tris };
+            var m = new Mesh { name = "Slash", vertices = verts, uv = uvs, colors = cols, triangles = tris };
             m.RecalculateBounds();
             return m;
         }

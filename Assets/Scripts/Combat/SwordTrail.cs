@@ -37,6 +37,7 @@ namespace Murim.Combat
         float emberDebt;
         Vector3[] gv = new Vector3[0], cv = new Vector3[0];
         Color[] gc = new Color[0], cc = new Color[0];
+        Vector2[] gu = new Vector2[0], cu = new Vector2[0];
         int[] tris = new int[0];
 
         /// <summary>지금 궤적을 그리고 있나 (자동 점검용)</summary>
@@ -59,8 +60,9 @@ namespace Murim.Combat
             if (bladeBase == null || bladeTip == null) { enabled = false; return; }
             holder = new GameObject("SwordTrailFx");
             var mat = material != null ? material : new Material(Shader.Find("Sprites/Default"));
-            glowMesh = MakeLayer("Glow", mat);
-            coreMesh = MakeLayer("Core", mat);
+            // 빛줄기 그림(Kenney trace)을 입혀 새로 지나간 자리는 밝은 머리, 오래된 자리는 가늘게 사라지는 꼬리가 되게 한다
+            glowMesh = MakeLayer("Glow", FxLib.Pair(FxLib.Trace, mat));
+            coreMesh = MakeLayer("Core", new[] { FxLib.Get(FxLib.Trace, mat) });
             embers = MakeEmbers(mat);
             var lg = new GameObject("TipFlash");
             lg.transform.SetParent(holder.transform, false);
@@ -73,7 +75,7 @@ namespace Murim.Combat
             flash.enabled = false;
         }
 
-        Mesh MakeLayer(string name, Material mat)
+        Mesh MakeLayer(string name, Material[] mats)
         {
             var go = new GameObject(name);
             go.transform.SetParent(holder.transform, false);
@@ -81,7 +83,7 @@ namespace Murim.Combat
             m.MarkDynamic();
             go.AddComponent<MeshFilter>().sharedMesh = m;
             var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = mat;
+            mr.sharedMaterials = mats;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
             return m;
@@ -234,7 +236,7 @@ namespace Murim.Combat
             coreMesh.Clear();
             if (smooth.Count < 2) return;
             int m = smooth.Count;
-            if (gv.Length != m * 2) { gv = new Vector3[m * 2]; cv = new Vector3[m * 2]; gc = new Color[m * 2]; cc = new Color[m * 2]; }
+            if (gv.Length != m * 2) { gv = new Vector3[m * 2]; cv = new Vector3[m * 2]; gc = new Color[m * 2]; cc = new Color[m * 2]; gu = new Vector2[m * 2]; cu = new Vector2[m * 2]; }
             if (tris.Length != (m - 1) * 6) tris = new int[(m - 1) * 6];
             // 문파 색을 진하게: 가장 밝은 채널을 1로 끌어올리고 나머지는 낮춰 채도를 올린다 (하얗게 바래지 않게)
             float mx = Mathf.Max(color.r, Mathf.Max(color.g, color.b, 1e-3f));
@@ -254,12 +256,19 @@ namespace Murim.Combat
                 gv[i * 2] = s.a + d * 0.3f;
                 gv[i * 2 + 1] = s.a + d * 1.1f;
                 Color inner = Color.Lerp(deep, color, 0.5f);
-                gc[i * 2] = new Color(inner.r, inner.g, inner.b, 0.05f * fade);
-                gc[i * 2 + 1] = new Color(hot.r, hot.g, hot.b, 0.95f * fade);
+                gc[i * 2] = new Color(inner.r, inner.g, inner.b, 0.7f * fade);
+                gc[i * 2 + 1] = new Color(hot.r, hot.g, hot.b, 1f * fade);
+                // 그림 가로: 막 지나간 자리 = 밝은 머리(0.68), 오래될수록 꼬리(0.04). 세로: 빛의 심이 칼날 8할 지점에 온다
+                float tx = Mathf.Lerp(0.68f, 0.04f, age);
+                gu[i * 2] = new Vector2(tx, 0.38f);
+                gu[i * 2 + 1] = new Vector2(tx, 0.56f);
+                float cx = Mathf.Lerp(0.68f, 0.04f, cage);
+                cu[i * 2] = new Vector2(cx, 0.42f);
+                cu[i * 2 + 1] = new Vector2(cx, 0.58f);
                 // 심: 칼끝 쪽 가장자리를 따라 가늘고 하얗게
                 cv[i * 2] = s.a + d * 0.82f;
                 cv[i * 2 + 1] = s.a + d * 1.02f;
-                cc[i * 2] = new Color(white.r, white.g, white.b, 0.0f);
+                cc[i * 2] = new Color(white.r, white.g, white.b, cfade);
                 cc[i * 2 + 1] = new Color(1f, 1f, 1f, cfade);
                 if (i < m - 1)
                 {
@@ -270,10 +279,12 @@ namespace Murim.Combat
             }
             glowMesh.vertices = gv;
             glowMesh.colors = gc;
+            glowMesh.uv = gu;
             glowMesh.triangles = tris;
             glowMesh.RecalculateBounds();
             coreMesh.vertices = cv;
             coreMesh.colors = cc;
+            coreMesh.uv = cu;
             coreMesh.triangles = tris;
             coreMesh.RecalculateBounds();
         }

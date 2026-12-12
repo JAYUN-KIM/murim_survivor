@@ -433,3 +433,6 @@ cd C:\Users\rlawk\Games\MurimSurvivor\Build\Demo; .\MurimSurvivor.exe -autotest 
 | `Tools/Blender/make_assets.py`, `make_characters.py` | 배경 모델 생성 / 뼈대·동작이 든 캐릭터 생성 |
 
 아직 없는 것: 나머지 무협 전용 동작(벽 달리기·공중 회전 베기 등), 사운드, 피해 숫자, 정식 아트(지금 모델은 모두 임시 저폴리).
+
+## 외부 소재
+- 검기·타격 이펙트 그림: [Kenney Particle Pack](https://kenney.nl/assets/particle-pack) (CC0) — `Assets/Resources/Fx` (라이선스: `Kenney_License.txt`)

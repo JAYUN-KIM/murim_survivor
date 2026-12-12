@@ -327,15 +327,16 @@ namespace Murim.Combat
                 ep.startColor = i % 3 == 0 ? (Color32)color : (Color32)hot;
                 sparks.Emit(ep, 1);
             }
-            // 맞는 자리의 짧은 섬광 (크고 금방 사라지는 점 몇 개)
-            for (int i = 0; i < 3; i++)
+            // 맞는 자리의 섬광: 십자로 번쩍이는 별 + 문파 색 빛무리 + 칼이 지나간 방향의 가로 섬광 (Kenney 파티클 그림)
+            float wk = Mathf.Clamp(weight, 0.6f, 1.5f);
+            Color glow = color; glow.a = 0.8f;
+            FxLib.Flash(FxLib.Light, at, (killed ? 1.9f : 1.3f) * wk, glow, 0.16f, 1.3f, 0f, default, sparkMat);
+            FxLib.Flash(FxLib.Star, at, (killed ? 2.1f : 1.4f) * wk, new Color(1f, 1f, 1f, 0.95f), 0.12f, 1.25f, 0f, default, sparkMat);
+            FxLib.Flash(FxLib.Flare, at, (killed ? 3.2f : 2.2f) * wk, Color.Lerp(color, Color.white, 0.6f), 0.1f, 1.5f, 0f, default, sparkMat);
+            if (killed)
             {
-                ep.position = at;
-                ep.velocity = Random.insideUnitSphere * 0.5f;
-                ep.startLifetime = 0.07f;
-                ep.startSize = (killed ? 0.9f : 0.6f) * Mathf.Clamp(weight, 0.6f, 1.4f);
-                ep.startColor = new Color(1f, 1f, 1f, 0.85f);
-                sparks.Emit(ep, 1);
+                Color ring = color; ring.a = 0.7f;
+                FxLib.Flash(FxLib.Circle, at, 1.6f, ring, 0.28f, 2.2f, 0f, default, sparkMat);
             }
         }
 

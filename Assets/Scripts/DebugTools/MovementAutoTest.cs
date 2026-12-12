@@ -528,8 +528,9 @@ namespace Murim.DebugTools
                 for (int k = 0; k < 40; k++) if (spawner.FindSpawnPoint(out _, 6f, 34f)) found++;
                 // 적 여섯이 다가오는가
                 var foes = new System.Collections.Generic.List<Enemy>();
-                for (int k = 0; k < 6; k++)
-                    if (spawner.FindSpawnPoint(out Vector3 ep, 10f, 22f)) foes.Add(spawner.SpawnAt(ep));
+                // 섬 맵은 가까운 바닥이 좁아 한 번에 못 찾을 때가 있다 → 여러 번 시도
+                for (int k = 0; k < 24 && foes.Count < 6; k++)
+                    if (spawner.FindSpawnPoint(out Vector3 ep, 8f, 24f)) foes.Add(spawner.SpawnAt(ep));
                 float d0 = 0f, d1 = 0f;
                 foreach (var e in foes) d0 += Vector3.Distance(e.Position, motor.transform.position);
                 yield return new WaitForSeconds(3f);
