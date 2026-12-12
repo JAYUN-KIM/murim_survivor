@@ -816,6 +816,18 @@ namespace Murim.Movement
             return true;
         }
 
+        /// <summary>상승 기류: 위로 떠오른다 (땅·공중에서만, 수평 속도는 그대로)</summary>
+        public void Updraft(float upSpeed)
+        {
+            if (State != MoveState.Grounded && State != MoveState.Airborne) return;
+            if (State == MoveState.Grounded) BeginAir();
+            velocity.y = Mathf.Max(velocity.y, upSpeed);
+            jumpCutAllowed = false;
+            qinggong = false;
+            gliding = false;
+            SetState(MoveState.Airborne);
+        }
+
         /// <summary>발밑 땅까지 높이 (없으면 큰 값)</summary>
         public float HeightAboveGround()
         {

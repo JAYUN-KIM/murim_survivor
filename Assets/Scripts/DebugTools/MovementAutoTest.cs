@@ -13,7 +13,7 @@ namespace Murim.DebugTools
     /// 정해진 입력으로 담 넘기, 높은 담 오르기, 벽 점프, 공중 대시를 해 보고
     /// 결과를 autotest_report.txt 와 스크린샷으로 남긴 뒤 종료한다.
     /// </summary>
-    public class MovementAutoTest : MonoBehaviour
+    public partial class MovementAutoTest : MonoBehaviour
     {
         public PlayerMotor motor;
         public ThirdPersonCamera cameraRig;
@@ -73,9 +73,11 @@ namespace Murim.DebugTools
 
         void Start()
         {
-            if (!System.Environment.CommandLine.Contains("-autotest")) { enabled = false; return; }
+            bool saveTest = System.Environment.CommandLine.Contains("-savetest");
+            if (!System.Environment.CommandLine.Contains("-autotest") && !saveTest) { enabled = false; return; }
             outDir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "AutoTest");
             Directory.CreateDirectory(outDir);
+            if (saveTest) { if (director == null) director = FindAnyObjectByType<StageDirector>(); StartCoroutine(SaveTest()); return; }
             anim = motor.GetComponent<PlayerAnimator>();
             motionShots = System.Environment.CommandLine.Contains("-motionshots");
             motor.InputOverride = () =>
@@ -92,7 +94,9 @@ namespace Murim.DebugTools
             cameraRig.InputBlocked = true;
             if (health != null) health.Invincible = true;
             if (director == null) director = FindAnyObjectByType<StageDirector>();
-            StartCoroutine(phase == 0 ? Run() : phase == 1 ? AfterClearRestart() : AfterDefeatRestart());
+            if (System.Environment.CommandLine.Contains("-bench")) { StartCoroutine(Bench()); return; }
+            if (System.Environment.CommandLine.Contains("-hudshots")) { StartCoroutine(HudShots()); return; }
+            StartCoroutine(phase == 0 ? Run() : phase == 1 ? AfterClearRestart() : phase == 2 ? AfterDefeatRestart() : AfterDevRestart());
         }
 
         void Log(string s)
@@ -504,6 +508,10 @@ namespace Murim.DebugTools
             yield return Shot("10_horde");
             spawner.AutoSpawn = false;
             yield return MapTests();
+            yield return ClockTests();
+            yield return ExploreTests();
+            yield return ExploreStage2Tests();
+            yield return ExploreStage3Tests();
         }
 
         /// <summary>단계 맵 6개: 출발 자리에 서는지, 적이 맵 곳곳에서 나와 플레이어까지 길을 찾는지, 벼랑에 떨어지면 돌아오는지 + 사진</summary>
@@ -554,12 +562,29 @@ namespace Murim.DebugTools
                 yield return Shot($"31_map{s}_top");
                 yield return null;
                 cameraRig.enabled = true;
+                // 보스: 첫 위치 찾기를 일부러 실패시켜도 예비 자리로 한 명이 서고 다가와 싸우며, 잡으면 돌파로 이어진다
+                yield return BossProbe(s, "출발 자리 위 공중(경공 중)", map.spawn.position, true);
+                if (s == 5)
+                {
+                    if (FindBridgeEnd(map, out Vector3 bridgeEnd)) yield return BossProbe(s, "다리 끝", bridgeEnd, false);
+                    yield return BossProbe(s, "가장 먼 섬", FarthestFallback(map), false);
+                }
+                if (s == 1 || s == 5) yield return EventProbe(s);
                 if (s == 5)
                 {
                     // 섬 사이 구름 바다로 떨어뜨린다 → 마지막으로 딛은 섬으로 돌아와야 한다
                     var cc = motor.GetComponent<CharacterController>();
                     cc.enabled = false;
-                    motor.transform.position = map.transform.position + new Vector3(-20f, 1f, -20f);
+                    // 출발 섬 둘레에서 아래에 아무것도 없는(구름 바다) 자리를 찾아 떨어뜨린다
+                    Vector3 drop = map.spawn.position + Vector3.up;
+                    for (int k = 0; k < 64; k++)
+                    {
+                        float ang = k * 0.7f, rad = 16f + k * 0.6f;
+                        Vector3 cand = map.spawn.position + new Vector3(Mathf.Cos(ang) * rad, 1f, Mathf.Sin(ang) * rad);
+                        if (!map.Contains(cand)) continue;
+                        if (!Physics.Raycast(cand + Vector3.up * 4f, Vector3.down, 80f, ~0, QueryTriggerInteraction.Ignore)) { drop = cand; break; }
+                    }
+                    motor.transform.position = drop;
                     cc.enabled = true;
                     yield return new WaitForSeconds(4f);
                     yield return WaitGrounded(2f);
@@ -573,6 +598,7 @@ namespace Murim.DebugTools
             Check("단계가 오를수록 맵이 넓어진다", growing, $"6단계 넓이 {prevArea:0}㎡");
             director.UseMap(0);
             motor.Place(homePos, homeRot);
+            director.Begin(flow.PlayedStage, false);
             yield return WaitGrounded(2f);
         }
 
@@ -1376,9 +1402,14 @@ namespace Murim.DebugTools
 
             // F3) 체력 0 → 패배 화면
             health.Invincible = false;
+            int settle0 = GameFlow.Settlements, merit0 = Progress.Data.merit;
             health.TakeDamage(99999f);
             yield return new WaitForSecondsRealtime(1.7f); // 쓰러지는 동작 뒤 결과 화면
             Check("체력 0 → 패배", flow.State == GameFlow.Phase.Defeated && Time.timeScale == 0f, $"state={flow.State}");
+            flow.GiveUp();
+            yield return new WaitForSecondsRealtime(0.3f);
+            Check("패배는 한 번만 정산", GameFlow.Settlements == settle0 + 1 && Progress.Data.merit == merit0 + flow.BankedMerit,
+                  $"정산 {GameFlow.Settlements - settle0}번, 공적 {merit0} → {Progress.Data.merit} (이번 판 +{flow.BankedMerit})");
             Check("패배하면 무기·기연을 잃고 공적은 남음", Progress.Weapon == Grade.Normal && Progress.BoonAt(0) == Boon.None && Progress.Data.merit > 0,
                   $"무기 {Progress.Weapon}, 기연 {Progress.BoonAt(0)}, 공적 {Progress.Data.merit}");
             yield return new WaitForEndOfFrame();
@@ -1401,7 +1432,9 @@ namespace Murim.DebugTools
             flow.Pause(false);
             yield return null;
             Check("일시정지 해제", flow.State == GameFlow.Phase.Playing && Time.timeScale == 1f, $"state={flow.State}");
-            Finish();
+            yield return DevAndSettleTests();
+            phase = 3;
+            flow.Restart();
         }
 
         void Finish()

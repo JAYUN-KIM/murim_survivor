@@ -13,11 +13,11 @@ MonoBehaviour:
   m_Name: CombatSettings
   m_EditorClassIdentifier: Assembly-CSharp::Murim.Combat.CombatSettings
   stageDuration: 600
-  spawnRateStart: 0.5
+  spawnRateStart: 1.3
   spawnRateGrowth: 0.25
-  groupMin: 2
-  groupMax: 5
-  maxAlive: 120
+  groupMin: 3
+  groupMax: 7
+  maxAlive: 220
   spawnDistanceMin: 16
   spawnDistanceMax: 26
   enemyHp: 20

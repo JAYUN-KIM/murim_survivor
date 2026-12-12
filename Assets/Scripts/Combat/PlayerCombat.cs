@@ -1001,13 +1001,16 @@ namespace Murim.Combat
             ApplyPassives();
         }
 
+        /// <summary>탐험 보상으로 잠깐 늘어난 공중 대시 (백학의 길)</summary>
+        public int ExploreAirDashes { get; set; }
+
         public void ApplyPassives()
         {
             int light = Level(SkillId.LightBody);
             motor.SpeedMultiplier = (1f + 0.06f * RunLevel(RunStat.Move)) * (1f + 0.07f * light) * SkillTree.MoveMul
                                     * (HasBoon(Boon.Neunggong) ? 1.1f : 1f);
             motor.JumpMultiplier = 1f + 0.08f * RunLevel(RunStat.Lightness);
-            motor.BonusAirDashes = (light >= 3 ? 1 : 0) + (light >= 5 ? 1 : 0) + (HasBoon(Boon.Neunggong) ? 1 : 0);
+            motor.BonusAirDashes = (light >= 3 ? 1 : 0) + (light >= 5 ? 1 : 0) + (HasBoon(Boon.Neunggong) ? 1 : 0) + ExploreAirDashes;
             health.Regen = 0.5f * Level(SkillId.IronBody) + (HasBoon(Boon.Taeeul) ? 1.5f : 0f);
             health.SetBonus(SkillTree.BonusHp + 20f * Level(SkillId.IronBody) + (HasBoon(Boon.Gongcheong) ? 60f : 0f));
             experience.MagnetMultiplier = (1f + 0.4f * Level(SkillId.QiMagnet)) * (HasBoon(Boon.Hyangnang) ? 2f : 1f) * (1f + 0.05f * RunLevel(RunStat.Qi));

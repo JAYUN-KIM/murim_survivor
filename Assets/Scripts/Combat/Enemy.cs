@@ -37,6 +37,8 @@ namespace Murim.Combat
         /// <summary>보스 돌진: 멈춰 기를 모았다가(빨갛게 번쩍) 한 방향으로 내달린다</summary>
         public bool Charging => bossState == 2;
         public bool Telegraphing => bossState == 1;
+        /// <summary>보스가 노리는 돌진 방향 (탐험 보상 '비전' 표시)</summary>
+        public Vector3 ChargeDirection => chargeDir;
         public int ChargeCount { get; private set; }
         int bossState;      // 0 쫓기, 1 기 모으기, 2 돌진, 3 숨 고르기
         float bossTimer;
@@ -91,7 +93,8 @@ namespace Murim.Combat
             if (body != null) body.enabled = true;
             agent.enabled = true;
             agent.Warp(pos);
-            agent.speed = speed;
+            agent.speed = baseSpeed = speed;
+            HasteTime = 0f;
             agent.isStopped = false;
             transform.localScale = Vector3.one * (kind == EnemyKind.Fast ? 0.88f : kind == EnemyKind.Elite ? 1.45f : kind == EnemyKind.Epic ? 1.3f : kind == EnemyKind.Boss ? 2.1f : 1f);
             SetOutline(kind == EnemyKind.Epic);
@@ -122,10 +125,22 @@ namespace Murim.Combat
             All.Remove(this);
         }
 
+        /// <summary>북소리 같은 가속: seconds 동안 이동 속도 × mul</summary>
+        public float HasteTime { get; private set; }
+        float baseSpeed;
+
+        public void Haste(float mul, float seconds)
+        {
+            if (!Alive || agent == null) return;
+            HasteTime = Mathf.Max(HasteTime, seconds);
+            agent.speed = baseSpeed * mul;
+        }
+
         void Update()
         {
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
+            if (HasteTime > 0f) { HasteTime -= dt; if (HasteTime <= 0f && agent != null) { HasteTime = 0f; agent.speed = baseSpeed; } }
 
             if (!Alive)
             {
@@ -222,6 +237,20 @@ namespace Murim.Combat
             }
             Killed?.Invoke(this);
             return true;
+        }
+
+        /// <summary>길찾기 바닥 위에 제대로 섰는가 (보스를 세운 뒤 확인)</summary>
+        public bool OnNavMesh => agent != null && agent.enabled && agent.isOnNavMesh;
+        /// <summary>지금 쫓는 길의 상태 (측정: 길을 못 찾는 적)</summary>
+        public NavMeshPathStatus PathStatus => OnNavMesh ? agent.pathStatus : NavMeshPathStatus.PathInvalid;
+
+        /// <summary>세우자마자 거둔다 (설 자리가 아니었을 때). 보상도, 쓰러지는 동작도 없다</summary>
+        public void Cancel()
+        {
+            Alive = false;
+            All.Remove(this);
+            if (agent != null) agent.enabled = false;
+            gameObject.SetActive(false);
         }
 
         /// <summary>보스가 나오면 잔챙이는 보상 없이 물러난다 (땅으로 가라앉음)</summary>

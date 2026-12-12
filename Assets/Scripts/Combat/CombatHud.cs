@@ -103,6 +103,11 @@ namespace Murim.Combat
                 for (int i = 0; i < combat.Choices.Count && i < 9; i++)
                     if (Input.GetKeyDown(KeyCode.Alpha1 + i) || Input.GetKeyDown(KeyCode.Keypad1 + i)) { Pick(i); break; }
             }
+            else if (director != null && director.ChoosingBoonOption)
+            {
+                if (Input.GetKeyDown(KeyCode.Alpha1)) PickBoonOption(0);
+                else if (Input.GetKeyDown(KeyCode.Alpha2)) PickBoonOption(1);
+            }
             else if (director != null && director.ChoosingBoon)
             {
                 if (Input.GetKeyDown(KeyCode.Alpha1)) PickBoon(0);
@@ -116,6 +121,12 @@ namespace Murim.Combat
         void Pick(int i)
         {
             combat.Choose(i);
+            if (!GameUi.Modal) ThirdPersonCamera.SetCursorLocked(true);
+        }
+
+        void PickBoonOption(int i)
+        {
+            director.ChooseBoonOption(i);
             if (!GameUi.Modal) ThirdPersonCamera.SetCursorLocked(true);
         }
 
@@ -194,6 +205,7 @@ namespace Murim.Combat
             DrawEliteBars();
             DrawPickupMarker(W, H);
             DrawStageBar(W, H);
+            DrawExplore(W, H);
 
             // 하단: 체력 · 경험치
             float bw = Mathf.Min(620, W - 760), bx = W / 2 - bw / 2;
@@ -237,6 +249,7 @@ namespace Murim.Combat
             }
 
             if (combat.ChoosingSkill) DrawChoices(W, H);
+            else if (director != null && director.ChoosingBoonOption) DrawBoonOptions(W, H);
             else if (director != null && director.ChoosingBoon) DrawBoonChoice(W, H);
             switch (flow.State)
             {
@@ -280,20 +293,20 @@ namespace Murim.Combat
             float x = W - 300 - 38, y = H - 128 - 112;
             Grade g = combat.Weapon;
             Color gc = Gear.GradeColor(g);
-            Box(new Rect(x, y, 230, 32), new Color(0, 0, 0, 0.55f));
+            Box(new Rect(x, y, 230, 32), new Color(0, 0, 0, 0.66f));
             Box(new Rect(x, y, 5, 32), gc);
             GUI.Label(new Rect(x + 12, y, 220, 32), $"<color=#{Hex(gc)}>{Gear.GradeName(g)}</color> {Gear.WeaponName(g)}  <size=13>공격력 ×{Gear.DamageMul[(int)g]:0.00}</size>", small);
             for (int s = 0; s < 2; s++)
             {
                 var b = Gear.Get(combat.Boons[s]);
                 float yy = y + 38 + s * 34;
-                Box(new Rect(x, yy, 230, 30), new Color(0, 0, 0, 0.5f));
+                Box(new Rect(x, yy, 230, 30), new Color(0, 0, 0, 0.62f));
                 if (b != null)
                 {
                     Box(new Rect(x, yy, 5, 30), b.color);
                     GUI.Label(new Rect(x + 12, yy, 220, 30), $"<color=#{Hex(b.color)}>기연</color> {b.name}", small);
                 }
-                else GUI.Label(new Rect(x + 12, yy, 220, 30), "<color=#777>기연 · 빈 칸</color>", small);
+                else GUI.Label(new Rect(x + 12, yy, 220, 30), "<color=#aaaaaa>기연 · 빈 칸</color>", small);
             }
         }
 
@@ -301,15 +314,16 @@ namespace Murim.Combat
         void DrawArt(float W, float H)
         {
             float lx = W - 300, ly = H - 128;
+            Box(new Rect(lx - 44, ly - 4, 344, 100), new Color(0, 0, 0, 0.6f));   // 밝은 바닥에서도 읽히게
             var sect = SkillBook.Sect(combat.Path);
             var em = Emblem(combat.Path);
             if (em != null) GUI.DrawTexture(new Rect(lx - 38, ly, 32, 32), em);
             string sectName = sect != null ? $"<color=#{Hex(sect.color)}>{sect.name}</color>" : "무명 검객";
             GUI.Label(new Rect(lx, ly, 300, 24), $"{sectName}  {combat.Art.name}  <size=13>{combat.ComboLength}동작</size>", small);
             string ult;
-            if (combat.Ultimate == null) ult = "<color=#777>최종 비기 · 아직 전수받지 못함</color>";
+            if (combat.Ultimate == null) ult = "<color=#b8b8b8>최종 비기 · 아직 전수받지 못함</color>";
             else if (combat.UltimateReady) ult = $"<color=#ff9a8a>비기 · {combat.Ultimate.name} 준비</color>";
-            else ult = $"<color=#999>비기 · {combat.Ultimate.name} {combat.UltimateCooldown:0}초</color>";
+            else ult = $"<color=#c8c8c8>비기 · {combat.Ultimate.name} {combat.UltimateCooldown:0}초</color>";
             GUI.Label(new Rect(lx, ly + 24, 300, 22), $"<size=14>{ult}</size>", small);
             string extra = combat.Path == SwordPath.Mudang ? $"흐름 <color=#8fd8ff>{combat.Flow}/{combat.MaxFlow}</color>   " : "";
             GUI.Label(new Rect(lx, ly + 46, 300, 22), $"<size=14>{extra}</size>", small);
@@ -336,24 +350,114 @@ namespace Murim.Combat
         /// <summary>가장 가까운 상자·무기·기연 쪽을 가리키는 표시 (화면 밖이면 가장자리에)</summary>
         void DrawPickupMarker(float W, float H)
         {
-            if (cam == null || director == null || GameUi.Modal) return;
-            if (!director.NearestPickup(out Vector3 pos, out Color c)) return;
+            Markers.Clear();
+            if (cam == null || director == null || GameUi.Modal || GameUi.HelpOpen) return;
+            var ex = director.Explore;
+            if (ex != null && ex.IncidentMarker(out Vector3 ip)) DrawMarker(W, H, ip, Exploration.Amber, "돌발");
+            if (ex != null && ex.ClueMarker(out Vector3 cp)) DrawMarker(W, H, cp, Exploration.Blue, "탐험");
+            if (director.NearestPickup(out Vector3 pos, out Color c)) DrawMarker(W, H, pos, c, null);
+        }
+
+        /// <summary>그린 방향 표시 자리들 (점검: HUD와 겹치는가)</summary>
+        public static readonly System.Collections.Generic.List<Rect> Markers = new System.Collections.Generic.List<Rect>();
+
+        void DrawMarker(float W, float H, Vector3 pos, Color c, string tag)
+        {
             Vector3 sp = cam.WorldToScreenPoint(pos + Vector3.up * 1.2f);
             bool behind = sp.z < 0f;
             Vector2 p = new Vector2(sp.x, H - sp.y);
             if (behind) p = new Vector2(W - p.x, H - p.y);
-            bool off = behind || p.x < 30 || p.x > W - 30 || p.y < 90 || p.y > H - 140;
+            // 표시가 들어갈 수 있는 곳: 위 단계 막대(~70) 아래, 아래쪽 체력·장비·검법·안내(아래 250) 위, 좌우 50 안쪽
+            Rect safe = MarkerSafeRect(W, H);
+            bool off = behind || !safe.Contains(p);
             if (off)
             {
-                Vector2 ctr = new Vector2(W / 2, H / 2), d = (p - ctr);
+                Vector2 ctr = safe.center, d = (p - ctr);
                 if (behind && d.sqrMagnitude < 1f) d = Vector2.down;
-                float k = Mathf.Min((W / 2 - 40) / Mathf.Max(1e-3f, Mathf.Abs(d.x)), (H / 2 - 120) / Mathf.Max(1e-3f, Mathf.Abs(d.y)));
+                float k = Mathf.Min((safe.width / 2) / Mathf.Max(1e-3f, Mathf.Abs(d.x)), (safe.height / 2) / Mathf.Max(1e-3f, Mathf.Abs(d.y)));
                 p = ctr + d * k;
             }
+            LastMarker = new Rect(p.x - 40, p.y - 13, 80, 45);
+            Markers.Add(LastMarker);
             float dist = Vector3.Distance(pos, combat.transform.position);
             Tex(new Rect(p.x - 9, p.y - 9, 18, 18), disc, new Color(c.r, c.g, c.b, 0.85f));
             Tex(new Rect(p.x - 13, p.y - 13, 26, 26), ring, new Color(1, 1, 1, 0.8f));
-            GUI.Label(new Rect(p.x - 40, p.y + 12, 80, 20), $"<size=13>{dist:0}m</size>", label);
+            GUI.Label(new Rect(p.x - 40, p.y + 12, 80, 20), tag != null ? $"<size=13><color=#{Hex(c)}>{tag}</color> {dist:0}m</size>" : $"<size=13>{dist:0}m</size>", label);
+        }
+
+        /// <summary>탐험: 위쪽 한 줄 목표, 체력 막대 왼쪽에 지닌 보상, 이야기 한 줄</summary>
+        void DrawExplore(float W, float H)
+        {
+            var ex = director != null ? director.Explore : null;
+            if (ex == null || GameUi.HelpOpen) return;
+            string obj = ex.Objective;
+            if (obj != null)
+            {
+                var r = ObjectiveRect(W);
+                Box(r, new Color(0, 0, 0, 0.6f));
+                GUI.Label(r, $"<size=15>{obj}</size>", label);
+            }
+            string tok = ex.Tokens;
+            if (tok != null)
+            {
+                var r = TokenRect(W, H);
+                Box(r, new Color(0, 0, 0, 0.55f));
+                GUI.Label(new Rect(r.x + 8, r.y, r.width - 10, r.height), $"<size=14><color=#9ff0c8>{tok}</color></size>", small);
+            }
+            if (ex.StoryTimer > 0f && ex.StoryText != null && !GameUi.Modal)
+            {
+                float a = Mathf.Clamp01(ex.StoryTimer / 0.8f);
+                var r = new Rect(W / 2 - 330, H * 0.3f, 660, 40);
+                Box(r, new Color(0.02f, 0.05f, 0.12f, 0.7f * a));
+                Box(new Rect(r.x + 12, r.y + 13, 14, 14), new Color(0.35f, 0.6f, 1f, a));   // 푸른 매듭
+                GUI.color = new Color(1, 1, 1, a);
+                string line = ex.StoryFolded ? "<color=#8fb8ff>푸른 매듭</color> <size=14><color=#aab>…이미 읽은 이야기</color></size>" : $"<color=#cfe0ff>{ex.StoryText}</color>";
+                GUI.Label(new Rect(r.x + 30, r.y, r.width - 36, r.height), $"<size=17>{line}</size>", label);
+                GUI.color = Color.white;
+            }
+        }
+
+        public static Rect ObjectiveRect(float W) => new Rect(W / 2 - 300, 72, 600, 28);
+        public static Rect TokenRect(float W, float H)
+        {
+            float bw = Mathf.Min(620, W - 760); if (bw < 300) bw = 300;
+            float bx = W / 2 - bw / 2;
+            return new Rect(Mathf.Max(8f, bx - 252f), H - 64, 244, 24);
+        }
+
+        void DrawBoonOptions(float W, float H)
+        {
+            Box(new Rect(0, 0, W, H), new Color(0, 0.04f, 0.03f, 0.62f));
+            GUI.Label(new Rect(0, H * 0.12f, W, 50), "인연 — 두 기연 중 하나", title);
+            GUI.Label(new Rect(0, H * 0.12f + 48, W, 28), "탐험에서 맺은 인연으로 기연을 골라 얻는다", center);
+            float cw = 300, ch = 210;
+            for (int i = 0; i < 2; i++)
+            {
+                var r = new Rect(W / 2 - cw - 14 + i * (cw + 28), H * 0.12f + 100, cw, ch);
+                if (BoonCard(r, Gear.Get(director.BoonOptions[i]), $"{i + 1}번 후보", $"[{i + 1}] 이것을 얻는다")) PickBoonOption(i);
+            }
+        }
+
+        /// <summary>보상 방향 표시가 머무는 안쪽 영역 (HUD와 겹치지 않게)</summary>
+        /// <summary>표시 가운데가 머무는 곳: 표시(지름 26)·거리 글씨(아래 32)까지 HUD에 닿지 않게</summary>
+        public static Rect MarkerSafeRect(float W, float H) => Rect.MinMaxRect(56f, 114f, W - 56f, H - 282f);
+        /// <summary>마지막에 그린 보상 표시 자리 (점검: HUD와 겹치는가)</summary>
+        public static Rect LastMarker { get; private set; }
+        /// <summary>전투 HUD가 차지하는 자리들 (점검용)</summary>
+        public static Rect[] HudRects(float W, float H)
+        {
+            float bw = Mathf.Min(620, W - 760); if (bw < 300) bw = 300;
+            return new[]
+            {
+                new Rect(W / 2 - 280, 10, 560, 58),                 // 단계·남은 시간
+                new Rect(W / 2 + 290, 14, 260, 48),                 // 처치·공적
+                new Rect(W / 2 - bw / 2 - 2, H - 64, bw + 130, 46), // 체력·경험치
+                new Rect(W - 338, H - 240, 230, 102),               // 무기·기연
+                new Rect(W - 344, H - 132, 344, 100),               // 검법·비기
+                new Rect(W / 2 - 260, H - 128, 520, 34),            // 첫 출전 안내
+                ObjectiveRect(W),                                   // 돌발 사건·탐험 목표 한 줄
+                TokenRect(W, H),                                    // 지닌 탐험 보상
+            };
         }
 
         void DrawChoices(float W, float H)

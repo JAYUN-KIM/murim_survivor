@@ -23,5 +23,24 @@ namespace Murim
         public static bool Modal;
         /// <summary>F1 설정 패널이 열려 있는지.</summary>
         public static bool PanelOpen;
+        /// <summary>H 조작 도움말이 열려 있는지 (보상 방향 표시를 가린다)</summary>
+        public static bool HelpOpen;
+    }
+
+    /// <summary>
+    /// 개발 모드: 에디터, 또는 실행 파일을 -dev 로 켰을 때만. 개발용 단축키(F9·F10)·이동 수치 표시가 켜지고,
+    /// 진행은 실제 저장이 아닌 시험 저장에 남는다. 그냥 실행한 배포판에서는 모두 꺼진다.
+    /// </summary>
+    public static class DevMode
+    {
+        static int on = -1;
+        public static bool On
+        {
+            get
+            {
+                if (on < 0) on = Application.isEditor || System.Environment.CommandLine.Contains("-dev") ? 1 : 0;
+                return on == 1;
+            }
+        }
     }
 }

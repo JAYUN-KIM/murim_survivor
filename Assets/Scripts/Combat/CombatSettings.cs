@@ -17,12 +17,12 @@ namespace Murim.Combat
         [Tooltip("기연 자리가 나타나는 시각 (초)")] public float[] boonTimes = { 240f };
 
         [Header("마교도 등장")]
-        [Tooltip("시작 시 초당 등장 수")] public float spawnRateStart = 0.4f;
+        [Tooltip("시작 시 초당 등장 수")] public float spawnRateStart = 1.3f;
         [Tooltip("분마다 늘어나는 비율 (1차). 등장 수 = 시작 × (1 + 1차×분 + 2차×분²)")] public float spawnRateGrowth = 0.25f;
         [Tooltip("분마다 늘어나는 비율 (2차). 9분이면 1분보다 열 배쯤")] public float spawnRateGrowth2 = 0.09f;
-        [Tooltip("한 번에 묶여 나오는 최소/최대 인원")] public int groupMin = 2;
-        public int groupMax = 5;
-        [Tooltip("동시에 살아 있을 수 있는 최대 수")] public int maxAlive = 90;
+        [Tooltip("한 번에 묶여 나오는 최소/최대 인원")] public int groupMin = 3;
+        public int groupMax = 7;
+        [Tooltip("동시에 살아 있을 수 있는 최대 수")] public int maxAlive = 220;
         [Tooltip("플레이어로부터 등장 거리 (m)")] public float spawnDistanceMin = 16f;
         public float spawnDistanceMax = 26f;
 

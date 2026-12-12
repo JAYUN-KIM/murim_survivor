@@ -143,6 +143,9 @@ namespace Murim.Combat
                 GUI.Label(new Rect(0, 42, W - panelW, 24), $"<size=15>{st.boss}을(를) 꺾었다 · 처치 {spawner.Kills} · 공적 <color=#ffd36b>+{flow.BankedMerit}</color> · 들고 가는 장비 {Gear.Label(combat.Weapon)}{boons}</size>", center);
                 string open = flow.NewlyOpenedArt != null ? $"새 검법 <color=#9ff0c8><b>{flow.NewlyOpenedArt.name}</b></color>을(를) 익힐 수 있다 · " : "";
                 GUI.Label(new Rect(0, 64, W - panelW, 24), $"<size=15>{open}남은 공적 <color=#ffd36b><b>{Progress.Data.merit}</b></color></size>", center);
+                var ex = director != null ? director.Explore : null;
+                if (ex != null && ex.StoryFound && ex.StoryText != null)
+                    GUI.Label(new Rect(0, 88, W - panelW, 22), $"<size=14><color=#8fb8ff>푸른 매듭</color>  <color=#cfe0ff>{ex.StoryText}</color></size>", center);
             }
             else
             {

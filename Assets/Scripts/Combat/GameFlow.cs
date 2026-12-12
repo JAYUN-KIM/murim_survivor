@@ -147,6 +147,15 @@ namespace Murim.Combat
                 case Phase.Playing:
                     if (dying) break;
                     if (Input.GetKeyDown(KeyCode.Escape) && !GameUi.Modal && !GameUi.PanelOpen) Pause(true);
+                    // 개발 모드에서만: F9 = 이 단계를 바로 돌파하고 수련 화면 → 다음 단계, F10 = 곧장 보스
+                    if (DevMode.On && Input.GetKeyDown(KeyCode.F9)) DevSkipStage();
+                    if (DevMode.On && Input.GetKeyDown(KeyCode.F10)) DevSkipToBoss();
+                    // F8 = 이 단계의 돌발 사건을 차례로 바로 일으킨다, Shift+F8 = 탐험처 셋을 모두 연다
+                    if (DevMode.On && Input.GetKeyDown(KeyCode.F8) && director != null && director.Explore != null)
+                    {
+                        if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) director.Explore.OpenAllSites();
+                        else director.Explore.DevNextIncident();
+                    }
                     break;
                 case Phase.Paused:
                     if (Input.GetKeyDown(KeyCode.Escape)) Pause(false);
@@ -187,9 +196,16 @@ namespace Murim.Combat
         }
 
         /// <summary>공적을 저장한다 (판이 어떻게 끝나든)</summary>
+        /// <summary>이번 판이 이미 정산됐는가 (돌파·패배는 한 판에 한 번만)</summary>
+        public bool Settled { get; private set; }
+        /// <summary>정산한 횟수 (점검용)</summary>
+        public static int Settlements { get; private set; }
+
         void Bank()
         {
             if (director == null) return;
+            Settled = true;
+            Settlements++;
             BankedMerit = director.RunMerit;
             Progress.Data.merit += BankedMerit;
             Progress.Data.totalKills += spawner.Kills;
@@ -199,7 +215,7 @@ namespace Murim.Combat
 
         void OnStageCleared()
         {
-            if (State != Phase.Playing && State != Phase.Paused) return;
+            if ((State != Phase.Playing && State != Phase.Paused) || Settled || dying) return;
             Bank();
             int before = Progress.Data.cleared;
             Progress.Data.cleared = Mathf.Max(Progress.Data.cleared, PlayedStage);
@@ -220,6 +236,31 @@ namespace Murim.Combat
             SetModal(true);
         }
 
+        /// <summary>개발용 (F9): 보스를 잡은 것처럼 이 단계를 바로 돌파한다 → 수련 화면 → Enter로 다음 단계(다음 맵)</summary>
+        public void DevSkipStage()
+        {
+            if (!DevMode.On && !AutoTestRun) return;
+            if (State != Phase.Playing && State != Phase.Paused) return;
+            DevSkips++;
+            if (State == Phase.Paused) Pause(false);
+            spawner.ClearAll();
+            OnStageCleared();
+        }
+
+        /// <summary>개발용 (F10): 시간을 10분으로 돌려 곧장 보스가 나오게 한다</summary>
+        public void DevSkipToBoss()
+        {
+            if (!DevMode.On && !AutoTestRun) return;
+            if (State != Phase.Playing || director.BossOut) return;
+            // 건너뛴 9분 59초 사이의 상자·에픽·기연은 만들지 않는다 (한꺼번에 쏟아지지 않게)
+            director.SkipTimeTo(settingsDuration - 1f);
+        }
+
+        float settingsDuration => director.StageDuration;
+
+        /// <summary>개발용 건너뛰기를 쓴 횟수 (자동 점검용)</summary>
+        public static int DevSkips { get; private set; }
+
         /// <summary>포기 (일시정지 화면): 패배와 같다</summary>
         public void GiveUp()
         {
@@ -234,6 +275,7 @@ namespace Murim.Combat
             if ((State != Phase.Playing && State != Phase.Paused) || dying) return;
             dying = true;
             spawner.AutoSpawn = false;
+            if (director != null) director.Stop();   // 쓰러진 뒤엔 돌파가 끼어들지 않는다
             motor.enabled = false;
             StartCoroutine(DefeatAfterDeathAnimation());
         }
@@ -246,6 +288,7 @@ namespace Murim.Combat
 
         void Lose()
         {
+            if (Settled) return;
             Bank();
             Progress.LoseGear();
             Progress.Save();

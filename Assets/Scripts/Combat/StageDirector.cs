@@ -75,22 +75,49 @@ namespace Murim.Combat
         /// <summary>시간이 흘러 일이 일어나는가 (자동 점검은 끄고 직접 부른다)</summary>
         public bool Timeline { get; set; } = true;
         public float Remaining => Mathf.Max(0f, settings.stageDuration - spawner.Elapsed);
+        public float StageDuration => settings.stageDuration;
         public bool BossOut { get; private set; }
         public Enemy Boss { get; private set; }
         public bool BossDefeated { get; private set; }
+        /// <summary>보스를 잡아 돌파 정산을 기다리는 중</summary>
+        public bool ClearPending => clearTimer >= 0f;
         public int RunMerit => Mathf.FloorToInt(merit);
         public int ChestsOpened { get; private set; }
+        /// <summary>이번 단계에 실제로 나타난 상자·에픽·기연 수, 위치를 못 찾아 다시 시도한 횟수 (점검·측정)</summary>
+        public int ChestsSpawned { get; private set; }
+        public int EpicsSpawned { get; private set; }
+        public int BoonSitesSpawned { get; private set; }
+        public int EventRetries { get; private set; }
+        public int BossRetries { get; private set; }
+        /// <summary>개발용 시간 건너뛰기로 생략한 보상 수</summary>
+        public int EventsSkipped { get; private set; }
+        /// <summary>보스가 나온 시각 (단계 시계 · 게임 시간)</summary>
+        public float BossClock { get; private set; } = -1f;
+        public float BossScaledClock { get; private set; } = -1f;
         public int WeaponsFound { get; private set; }
         public int DismissedAtBoss { get; private set; }
         /// <summary>기연을 하나 골라야 한다 (두 칸이 다 찼을 때)</summary>
         public Boon PendingBoon { get; private set; } = Boon.None;
         public bool ChoosingBoon => PendingBoon != Boon.None;
+        /// <summary>인연(탐험 보상): 4분 기연을 주울 때 고르는 두 후보. 고르는 중이 아니면 null</summary>
+        public Boon[] BoonOptions { get; private set; }
+        public bool ChoosingBoonOption => BoonOptions != null;
+        /// <summary>이번 판 4분 기연을 이미 주웠는가</summary>
+        public bool BoonTaken { get; private set; }
+        /// <summary>아직 열지 않은 기본 상자 (나올 것 + 맵에 놓인 것)</summary>
+        public int ChestsLeft => settings.chestTimes.Length - nextChest + ChestsOnMap;
+        /// <summary>탐험처·돌발 사건 (단계마다)</summary>
+        public Exploration Explore { get; private set; }
+        public void Announce(string text, Color c) => Announced?.Invoke(text, c);
 
         public event Action<string, Color> Announced;
         public event Action Cleared;
 
-        float merit, clearTimer = -1f;
+        float merit, clearTimer = -1f, bossRetry;
         int nextChest, nextEpic, nextBoon;
+        // 보상 셋(상자·에픽·기연)마다: 다시 시도까지 남은 시간, 연달아 실패한 횟수
+        readonly float[] eventWait = new float[3];
+        readonly int[] eventFails = new int[3];
         readonly System.Random rng = new System.Random();
         readonly List<Pickup> pickups = new List<Pickup>();
         Material glow, wood;
@@ -115,16 +142,25 @@ namespace Murim.Combat
             Boss = null;
             nextChest = nextEpic = nextBoon = 0;
             ChestsOpened = WeaponsFound = 0;
+            ChestsSpawned = EpicsSpawned = BoonSitesSpawned = EventRetries = BossRetries = EventsSkipped = 0;
+            for (int k = 0; k < 3; k++) { eventWait[k] = 0f; eventFails[k] = 0; }
+            bossRetry = 0f;
+            BossClock = BossScaledClock = -1f;
+            health.Sheltered = false;
             PendingBoon = Boon.None;
+            BoonOptions = null;
+            BoonTaken = false;
             combat.SetWeapon(Progress.Weapon);
             combat.SetBoon(0, Progress.BoonAt(0));
             combat.SetBoon(1, Progress.BoonAt(1));
             combat.ResetRun();
             health.HealFull();
             Running = true;
+            if (Explore == null) { Explore = GetComponent<Exploration>(); if (Explore == null) Explore = gameObject.AddComponent<Exploration>(); Explore.director = this; }
+            Explore.Begin(Stage.number, timeline);
         }
 
-        public void Stop() { Running = false; }
+        public void Stop() { Running = false; clearTimer = -1f; if (Explore != null) Explore.End(); }
 
         void Update()
         {
@@ -134,11 +170,16 @@ namespace Murim.Combat
             float t = spawner.Elapsed;
             if (Timeline)
             {
-                if (nextChest < settings.chestTimes.Length && t >= settings.chestTimes[nextChest]) { nextChest++; SpawnChest(); }
-                if (nextEpic < settings.epicTimes.Length && t >= settings.epicTimes[nextEpic]) { nextEpic++; SpawnEpic(); }
-                if (nextBoon < settings.boonTimes.Length && t >= settings.boonTimes[nextBoon]) { nextBoon++; SpawnBoonSite(); }
-                if (!BossOut && t >= settings.stageDuration) SummonBoss();
+                TickEvent(0, ref nextChest, settings.chestTimes, t, dt);
+                TickEvent(1, ref nextEpic, settings.epicTimes, t, dt);
+                TickEvent(2, ref nextBoon, settings.boonTimes, t, dt);
+                if (!BossOut && t >= settings.stageDuration)
+                {
+                    bossRetry -= dt;
+                    if (bossRetry <= 0f) SummonBoss();
+                }
             }
+            if (Explore != null) Explore.Tick(t, dt);
             UpdatePickups(dt);
             if (clearTimer >= 0f)
             {
@@ -157,6 +198,8 @@ namespace Murim.Combat
             if (e.IsBoss && !BossDefeated)
             {
                 BossDefeated = true;
+                health.Sheltered = true;   // 돌파가 정산될 때까지 다치지 않는다
+                if (Explore != null) Explore.SettleUnused();
                 Announced?.Invoke($"{Stage.boss} 격파!", Gold);
                 HitFeel.Shake(0.6f, Vector3.down * 0.2f);
                 clearTimer = 2.5f;
@@ -165,16 +208,61 @@ namespace Murim.Combat
 
         public void AddMerit(float m) => merit += m;
 
+        /// <summary>
+        /// 보상 하나의 차례: 시각이 되면 만들어 보고, 실제로 생겼을 때만 다음 차례로 넘긴다.
+        /// 못 찾으면 1초 뒤 다시 (매 프레임 찾지 않는다), 두 번 실패하면 미리 확인해 둔 예비 자리에 둔다.
+        /// </summary>
+        void TickEvent(int kind, ref int next, float[] times, float t, float dt)
+        {
+            if (next >= times.Length || t < times[next]) return;
+            if (eventWait[kind] > 0f) { eventWait[kind] -= dt; return; }
+            bool fallback = eventFails[kind] >= 2;
+            bool ok = kind == 0 ? SpawnChest(fallback) : kind == 1 ? SpawnEpic(fallback) != null : SpawnBoonSite(fallback);
+            if (ok) { next++; eventFails[kind] = 0; eventWait[kind] = 0f; }
+            else { eventFails[kind]++; eventWait[kind] = 1f; EventRetries++; }
+        }
+
+        /// <summary>개발용 시간 건너뛰기: 건너뛴 구간의 보상은 만들지 않고 지나간 것으로 친다</summary>
+        public void SkipTimeTo(float t)
+        {
+            EventsSkipped += Consume(ref nextChest, settings.chestTimes, t) + Consume(ref nextEpic, settings.epicTimes, t) + Consume(ref nextBoon, settings.boonTimes, t);
+            if (Explore != null) Explore.SkipTo(t);
+            spawner.SkipTo(t);
+        }
+
+        static int Consume(ref int next, float[] times, float t)
+        {
+            int n = 0;
+            while (next < times.Length && times[next] < t) { next++; n++; }
+            return n;
+        }
+
         // ------------------------------------------------------------------ 보스
         /// <summary>10분: 잔챙이는 물러나고 보스가 나온다</summary>
+        /// <summary>
+        /// 자리를 찾고(가까운 곳 → 넓게 → 미리 확인한 예비 자리), 보스가 길찾기 바닥에 실제로 선 것을 본 뒤에야
+        /// 보스전을 확정한다 (잔챙이 물리기 · 등장 알림). 못 세우면 아무것도 바꾸지 않고 0.5초 뒤 다시. 보스는 늘 한 명.
+        /// </summary>
         public Enemy SummonBoss()
         {
+            if (BossOut) return Boss;
+            Vector3 p;
+            bool found = spawner.FindSpawnPoint(out p, 11f, 16f) || spawner.FindSpawnPoint(out p, 6f, 24f) || spawner.FallbackPoint(out p, 8f, 20f);
+            Enemy b = found ? spawner.SpawnAt(p, EnemyKind.Boss) : null;
+            if (b == null || !b.OnNavMesh)
+            {
+                if (b != null) b.Cancel();
+                bossRetry = 0.5f;
+                BossRetries++;
+                return null;
+            }
+            Boss = b;
             BossOut = true;
+            BossClock = spawner.Elapsed;
+            BossScaledClock = spawner.ScaledElapsed;
             spawner.BossPhase = true;
             DismissedAtBoss = spawner.DismissAll();
-            Vector3 p;
-            if (!spawner.FindSpawnPoint(out p, 11f, 16f) && !spawner.FindSpawnPoint(out p, 6f, 24f)) p = combat.transform.position + combat.transform.forward * 10f;
-            Boss = spawner.SpawnAt(p, EnemyKind.Boss);
+            if (Explore != null) Explore.CloseForBoss();   // 남은 사건·탐험 목표는 보스전에 따라오지 않는다
             Boss.Title = Stage.boss;
             SwordFx.GroundRing(Boss.Position, 6f, new Color(1f, 0.2f, 0.2f, 0.9f), combat.Glow);
             HitFeel.Shake(0.5f, Vector3.down * 0.15f);
@@ -183,10 +271,15 @@ namespace Murim.Combat
         }
 
         // ------------------------------------------------------------------ 에픽 몬스터
-        public Enemy SpawnEpic()
+        public Enemy SpawnEpic() => SpawnEpic(false);
+
+        public Enemy SpawnEpic(bool fallback)
         {
-            if (!spawner.FindSpawnPoint(out Vector3 p)) return null;
+            Vector3 p;
+            if (!spawner.FindSpawnPoint(out p) && !(fallback && spawner.FallbackPoint(out p, settings.spawnDistanceMin, settings.spawnDistanceMax))) return null;
             var e = spawner.SpawnAt(p, EnemyKind.Epic);
+            if (!e.OnNavMesh) { e.Cancel(); return null; }
+            EpicsSpawned++;
             Announced?.Invoke("금빛 기운을 두른 에픽 마교도가 나타났다", Gold);
             return e;
         }
@@ -239,11 +332,16 @@ namespace Murim.Combat
             return wood;
         }
 
-        public void SpawnChest()
+        public bool SpawnChest() => SpawnChest(false);
+
+        public bool SpawnChest(bool fallback)
         {
-            if (!spawner.FindSpawnPoint(out Vector3 p, 9f, 22f)) return;
+            Vector3 p;
+            if (!spawner.FindSpawnPoint(out p, 9f, 22f) && !(fallback && spawner.FallbackPoint(out p, 9f, 22f))) return false;
             SpawnChestAt(p);
+            ChestsSpawned++;
             Announced?.Invoke("어딘가에 보물 상자가 나타났다", Gold);
+            return true;
         }
 
         public void SpawnChestAt(Vector3 p)
@@ -282,11 +380,24 @@ namespace Murim.Combat
             Announced?.Invoke($"{Gear.Label(g)}이(가) 떨어졌다", Gear.GradeColor(g));
         }
 
-        public void SpawnBoonSite()
+        public bool SpawnBoonSite() => SpawnBoonSite(false);
+
+        public bool SpawnBoonSite(bool fallback)
         {
-            if (!spawner.FindSpawnPoint(out Vector3 p, 10f, 22f)) return;
+            Vector3 p;
+            if (!spawner.FindSpawnPoint(out p, 10f, 22f) && !(fallback && spawner.FallbackPoint(out p, 10f, 22f))) return false;
             SpawnBoonAt(p);
+            BoonSitesSpawned++;
             Announced?.Invoke("기연의 기운이 느껴진다", Jade);
+            return true;
+        }
+
+        /// <summary>놓인 상자·기연 자리 위치 (점검: 걸어서 닿는 곳인가)</summary>
+        public List<Vector3> PickupPositions()
+        {
+            var l = new List<Vector3>();
+            foreach (var p in pickups) if (p.root != null && !p.done) l.Add(p.root.position);
+            return l;
         }
 
         public void SpawnBoonAt(Vector3 p)
@@ -337,6 +448,8 @@ namespace Murim.Combat
                         ChestsOpened++;
                         foreach (Transform c in p.root) if (c.name == "Beam") c.gameObject.SetActive(false);
                         Grade g = Gear.Roll(Stage.number, false, rng);
+                        // 감정(탐험 보상): 두 번 뽑아 높은 등급
+                        if (Explore != null && Explore.UseAppraisal()) { Grade g2 = Gear.Roll(Stage.number, false, rng); if (g2 > g) g = g2; }
                         SwordFx.GroundRing(p.root.position, 2.4f, Gear.GradeColor(g), GlowMat());
                         HitFeel.Spark(p.root.position + Vector3.up * 0.8f, Vector3.up, Gear.GradeColor(g), 1.4f, true);
                         TakeWeapon(g);
@@ -348,10 +461,21 @@ namespace Murim.Combat
                         pickups.RemoveAt(i);
                         break;
                     case PickKind.Boon:
-                        if (ChoosingBoon) break;
+                        if (ChoosingBoon || ChoosingBoonOption) break;
                         Destroy(p.root.gameObject);
                         pickups.RemoveAt(i);
-                        OfferBoon(Gear.RollBoon(combat.Boons[0], combat.Boons[1], rng));
+                        BoonTaken = true;
+                        if (Explore != null && Explore.UseAffinity())
+                        {
+                            // 인연: 지닌 기연을 뺀 서로 다른 두 후보 중 하나를 고른다
+                            Boon a = Gear.RollBoon(combat.Boons[0], combat.Boons[1], rng), b;
+                            int guard = 0;
+                            do b = Gear.RollBoon(combat.Boons[0], combat.Boons[1], rng); while (b == a && ++guard < 50);
+                            BoonOptions = new[] { a, b };
+                            GameUi.Modal = true;
+                            Time.timeScale = 0f;
+                        }
+                        else OfferBoon(Gear.RollBoon(combat.Boons[0], combat.Boons[1], rng));
                         break;
                 }
             }
@@ -388,6 +512,17 @@ namespace Murim.Combat
             PendingBoon = b;
             GameUi.Modal = true;
             Time.timeScale = 0f;
+        }
+
+        /// <summary>인연 후보 고르기 (0·1). 고른 기연은 보통 기연처럼 칸에 넣는다 (칸이 차 있으면 바꿀 칸 고르기)</summary>
+        public void ChooseBoonOption(int i)
+        {
+            if (!ChoosingBoonOption) return;
+            Boon b = BoonOptions[Mathf.Clamp(i, 0, 1)];
+            BoonOptions = null;
+            GameUi.Modal = false;
+            Time.timeScale = 1f;
+            OfferBoon(b);
         }
 
         /// <summary>기연 고르기: 0·1 = 그 칸과 바꾼다, -1 = 두고 간다</summary>

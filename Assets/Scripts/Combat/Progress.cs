@@ -20,11 +20,18 @@ namespace Murim.Combat
         public List<int> boons = new List<int> { -1, -1 };   // 들고 가는 기연 2칸
         public int totalKills;
         public int runs;
+        public int hintsDone;                          // 첫 출전 조작 안내 중 이미 해 본 것 (비트)
     }
 
     public static class Progress
     {
-        const string Key = "murim.save.v3";
+        const string RealKey = "murim.save.v3";
+        const string DevKey = "murim.save.v3.dev";
+        /// <summary>개발 모드는 시험 저장을 쓴다 (실제 저장은 읽지도 쓰지도 않는다. 처음 한 번만 실제 저장을 복사해 와서 시작)</summary>
+        static string Key => DevMode.On ? DevKey : RealKey;
+        public static string KeyInUse => Key;
+        public static string RealKeyName => RealKey;
+        public static string DevKeyName => DevKey;
         static SaveData data;
 
         /// <summary>자동 점검은 저장을 건드리지 않는다 (메모리에서만)</summary>
@@ -45,6 +52,11 @@ namespace Murim.Combat
             data = null;
             if (!Volatile)
             {
+                if (DevMode.On && !PlayerPrefs.HasKey(DevKey) && PlayerPrefs.HasKey(RealKey))
+                {
+                    PlayerPrefs.SetString(DevKey, PlayerPrefs.GetString(RealKey));
+                    PlayerPrefs.Save();
+                }
                 string json = PlayerPrefs.GetString(Key, "");
                 if (!string.IsNullOrEmpty(json))
                 {

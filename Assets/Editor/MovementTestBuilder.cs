@@ -309,6 +309,10 @@ public static partial class MovementTestBuilder
             options = BuildOptions.None,
         });
         Debug.Log($"[MovementTestBuilder] 빌드 결과: {report.summary.result}, 오류 {report.summary.totalErrors}, 경로 {BuildExe}");
+        // 개발 모드로 켜는 바로가기 (F9·F10, 이동 수치, 시험 저장). 그냥 exe를 켜면 배포판과 같다
+        string dir = Path.GetDirectoryName(Path.GetFullPath(BuildExe));
+        if (dir != null && Directory.Exists(dir))
+            File.WriteAllText(Path.Combine(dir, "개발모드로_실행.bat"), "@echo off\r\nstart \"\" \"%~dp0" + Path.GetFileName(BuildExe) + "\" -dev\r\n", new System.Text.UTF8Encoding(false));
         if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
             throw new System.Exception("빌드 실패");
     }

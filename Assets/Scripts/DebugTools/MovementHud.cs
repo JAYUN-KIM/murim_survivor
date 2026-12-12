@@ -18,7 +18,14 @@ namespace Murim.DebugTools
         public ThirdPersonCamera cameraRig;
         public CombatSettings combat;
 
-        bool panelOpen, helpOpen = true;
+        bool panelOpen, helpOpen, statusOpen;
+        PlayerCombat player;
+        GameFlow flow;
+        // 첫 출전 조작 안내: 지금 보여 주는 것, 보여 준 시간, 다음 것까지 쉬는 시간, 출전 후 흐른 시간
+        int hint = -1;
+        float hintShown, hintGap = 1.2f, playTime;
+        int swings0;
+        float sprintHeld;
         string defaultsJson, combatDefaultsJson, bannerText, toastText;
         float bannerTimer, toastTimer;
         Vector2 scroll;
@@ -38,6 +45,8 @@ namespace Murim.DebugTools
 #endif
             font = Font.CreateDynamicFontFromOSFont(new[] { "Malgun Gothic", "맑은 고딕", "Segoe UI", "Arial" }, 16);
             motor.Landed += OnLanded;
+            player = FindAnyObjectByType<PlayerCombat>();
+            flow = FindAnyObjectByType<GameFlow>();
         }
 
         void OnDestroy()
@@ -61,8 +70,12 @@ namespace Murim.DebugTools
                 GameUi.PanelOpen = panelOpen;
                 if (!panelOpen) ThirdPersonCamera.SetCursorLocked(true);
             }
-            if (Input.GetKeyDown(KeyCode.H)) helpOpen = !helpOpen;
+            if (Input.GetKeyDown(KeyCode.H) && !GameUi.Modal) helpOpen = !helpOpen;
+            if (GameUi.Modal) helpOpen = false;
+            GameUi.HelpOpen = helpOpen;
+            if (DevMode.On && Input.GetKeyDown(KeyCode.F3)) statusOpen = !statusOpen;
             if (Input.GetKeyDown(KeyCode.F2)) motor.ResetCounters();
+            TickHints();
             if (cameraRig != null && !AutoTestBlocks) cameraRig.InputBlocked = panelOpen || GameUi.Modal;
             bannerTimer -= Time.unscaledDeltaTime;
             toastTimer -= Time.unscaledDeltaTime;
@@ -92,8 +105,11 @@ namespace Murim.DebugTools
             GUI.skin.font = font;
             if (!GameUi.Modal)
             {
-                DrawStatus();
+                if (DevMode.On && statusOpen) DrawStatus();
+                DrawHint();
                 if (helpOpen) DrawHelp();
+                else GUI.Label(new Rect(14, Screen.height - 30, 300, 24), "<color=#ffffffaa>H  조작 보기</color>", small);
+                if (DevMode.On) GUI.Label(new Rect(14, 8, 520, 24), "<color=#ffcc66>개발 모드 · 시험 저장</color>  <size=13><color=#ffffff99>F8 돌발 사건 · F9 돌파 · F10 보스 · F3 이동 수치</color></size>", small);
             }
             if (panelOpen) DrawPanel();
             if (bannerTimer > 0f && !GameUi.Modal)
@@ -134,14 +150,101 @@ namespace Murim.DebugTools
             GUILayout.EndArea();
         }
 
+        /// <summary>H: 전체 조작표 (가운데에 띄운다. 다시 H로 닫기)</summary>
         void DrawHelp()
         {
-            const float w = 330, h = 330;
-            GUILayout.BeginArea(new Rect(12, Screen.height - h - 12, w, h), panelBox);
-            GUILayout.Label("<b>조작</b>", header);
-            GUILayout.Label("WASD  걷기 (카메라 기준)\nShift 누르고  전력질주 · 공중에선 대시\n마우스  시점 · 휠  거리\nSpace  점프 (위로만) · 공중에서 한 번 더 = 더블 점프\nCtrl+Space  경공 도약 (아주 높이)\n착지 순간 Space  연속 도약 (속도 유지)\n벽 쪽으로 전력질주  벽타기 → 담 넘기\n벽에서 W/S/손 떼기  오르기/내려가기/버티기\n벽에서 Space  벽 점프 · 반대 방향  손 놓기\n좌클릭  검 연환 (누르고 있으면 계속)\n1/2/3  무공 선택 (제목 화면에선 문파)\nR  처음 위치 · F2  횟수 초기화\nF1  설정 · H  안내 숨기기 · Esc  일시정지", small);
+            float w = 560, h = DevMode.On ? 470 : 440;
+            GUILayout.BeginArea(new Rect(Screen.width / 2 - w / 2, Screen.height / 2 - h / 2, w, h), panelBox);
+            GUILayout.Label("<b>조작</b>   <size=14>(H 닫기)</size>", header);
+            GUILayout.Label(
+                "<b>검</b>\n좌클릭  검 연환 (누르고 있으면 이어서 벤다)\n" +
+                "<b>이동</b>\nWASD  걷기 (카메라 기준) · Shift 누르고  전력질주\n마우스  시점 · 휠  거리\n" +
+                "<b>경공</b>\nSpace  점프 (위로만) · 공중에서 한 번 더 = 더블 점프\nCtrl+Space  경공 도약 (지붕·벼랑 위로)\n공중에서 Shift  대시 · 착지 순간 Space  연속 도약\n" +
+                "벽 쪽으로 전력질주  벽타기 → 담 넘기\n벽에서 W/S/손 떼기  오르기 / 내려가기 / 버티기 · Space  벽 점프\n" +
+                "<b>그 밖</b>\nR  처음 위치 · F1  설정 · Esc  일시정지" +
+                (DevMode.On ? "\n<color=#ffcc66>개발 모드: F8  돌발 사건 (Shift+F8 탐험처 모두 열기) · F9  이 단계 바로 돌파 · F10  곧장 보스 · F3  이동 수치 · F2  횟수 초기화</color>" : ""), small);
             GUILayout.EndArea();
         }
+
+        // ------------------------------------------------------------------ 첫 출전 조작 안내 (필요한 순간에 한 줄씩, 해 보면 다음 것)
+        static readonly string[] Hints =
+        {
+            "<b>좌클릭</b>  검 연환 — 누르고 있으면 이어서 벤다",
+            "<b>Shift</b>  누르고 달리면 전력질주",
+            "<b>Space</b>  점프 · 공중에서 한 번 더 누르면 더블 점프",
+            "<b>Ctrl + Space</b>  경공 도약 — 지붕·벼랑 위로 단번에",
+            "<b>H</b>  전체 조작 보기",
+        };
+
+        bool HintDone(int i) => (Progress.Data.hintsDone & (1 << i)) != 0;
+
+        void TickHints()
+        {
+            bool playing = flow != null && flow.State == GameFlow.Phase.Playing && !GameUi.Modal && !GameUi.PanelOpen;
+            if (!playing) return;
+            float dt = Time.unscaledDeltaTime;
+            playTime += dt;
+            if (motor.Sprinting) sprintHeld += dt;
+            if (hint < 0)
+            {
+                hintGap -= dt;
+                if (hintGap > 0f) return;
+                for (int i = 0; i < Hints.Length; i++)
+                    if (!HintDone(i) && HintReady(i)) { hint = i; hintShown = 0f; swings0 = player != null ? player.SwingCount : 0; sprintHeld = 0f; break; }
+                return;
+            }
+            hintShown += dt;
+            bool done;
+            switch (hint)
+            {
+                case 0: done = player != null && player.SwingCount > swings0 + 1; break;
+                case 1: done = sprintHeld > 1.2f; break;
+                case 2: done = motor.State == PlayerMotor.MoveState.Airborne && hintShown > 0.4f; break;
+                case 3: done = motor.InQinggong; break;
+                default: done = hintShown > 6f; break;
+            }
+            if (!done && hintShown > 25f) done = true;   // 오래 안 하면 넘어간다 (다음 출전에 다시)
+            if (done)
+            {
+                if (hintShown <= 25f) { Progress.Data.hintsDone |= 1 << hint; Progress.Save(); }
+                hint = -1;
+                hintGap = 2.5f;
+            }
+        }
+
+        /// <summary>그 안내가 필요한 순간인가: 검은 적이 다가올 때, 질주는 검을 써 본 뒤, 점프·경공은 출전 20초 뒤</summary>
+        bool HintReady(int i)
+        {
+            switch (i)
+            {
+                case 0:
+                    foreach (var e in Enemy.All) if (e.Alive && (e.Position - motor.transform.position).sqrMagnitude < 15f * 15f) return true;
+                    return playTime > 8f;
+                case 1: return HintDone(0) || playTime > 30f;
+                case 2: return playTime > 20f;
+                case 3: return HintDone(2) || playTime > 40f;
+                default: return playTime > 50f;
+            }
+        }
+
+        void DrawHint()
+        {
+            if (hint < 0) return;
+            float a = Mathf.Clamp01(hintShown / 0.25f);
+            var r = new Rect(Screen.width / 2 - 260, Screen.height - 128, 520, 34);
+            var old = GUI.color;
+            GUI.color = new Color(1, 1, 1, a);
+            GUI.Box(r, GUIContent.none, panelBox);
+            var st = new GUIStyle(label) { alignment = TextAnchor.MiddleCenter, fontSize = 18 };
+            GUI.Label(r, $"<color=#ffe4a0>{Hints[hint]}</color>", st);
+            GUI.color = old;
+        }
+
+        /// <summary>점검용: H 도움말 열기·닫기</summary>
+        public void ShowHelp(bool on) { helpOpen = on; GameUi.HelpOpen = on; }
+
+        /// <summary>점검용: 지금 보이는 첫 출전 안내 번호 (-1 = 없음)</summary>
+        public int HintIndex => hint;
 
         float S(string name, float v, float min, float max)
         {

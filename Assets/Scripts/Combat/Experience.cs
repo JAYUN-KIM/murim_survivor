@@ -95,5 +95,17 @@ namespace Murim.Combat
         }
 
         public int OrbCount => orbs.Count;
+
+        /// <summary>c에서 r 안의 구슬을 모두 끌어온다 (탐험 보상: 취선의 술내기). 끌어온 개수</summary>
+        public int PullOrbs(Vector3 c, float r)
+        {
+            int n = 0;
+            foreach (var o in orbs)
+            {
+                Vector3 d = o.t.position - c; d.y = 0f;
+                if (d.sqrMagnitude <= r * r && o.speed <= 0f) { o.speed = 6f; n++; }
+            }
+            return n;
+        }
     }
 }

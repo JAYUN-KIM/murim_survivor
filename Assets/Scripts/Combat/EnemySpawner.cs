@@ -33,7 +33,16 @@ namespace Murim.Combat
         public float RateCurve(float minutes) => 1f + settings.spawnRateGrowth * minutes + settings.spawnRateGrowth2 * minutes * minutes;
         public int Kills { get; private set; }
         public int EliteKills { get; private set; }
+        /// <summary>
+        /// 단계 시계 (초): 일시정지·선택 화면·설정 창을 뺀 실제로 싸운 시간. 보스까지 남은 시간·보상 시각·적 증가가 모두 이것을 본다.
+        /// 타격 멈춤(히트스톱)이 게임 시간을 늦춰도 시계는 실제 시간대로 간다 → 많이 베어도 10분은 10분.
+        /// </summary>
         public float Elapsed { get; private set; }
+        /// <summary>같은 동안 흐른 게임 시간 (타격 멈춤만큼 느리다). 비교·측정용</summary>
+        public float ScaledElapsed { get; private set; }
+
+        /// <summary>개발용: 흐른 시간을 t초로 건너뛴다 (보스 바로 보기)</summary>
+        public void SkipTo(float t) { if (t > Elapsed) { ScaledElapsed += t - Elapsed; Elapsed = t; nextEliteTime = Mathf.Max(nextEliteTime, t); } }
         public int AliveCount => Enemy.All.Count;
         public int Spawned { get; private set; }
 
@@ -46,6 +55,7 @@ namespace Murim.Combat
         void Awake()
         {
             BuildNavMesh();
+            BuildFallbacks(player != null ? player.position : Vector3.zero);
             Enemy.All.Clear();
             Enemy.Killed += OnKilled;
             nextEliteTime = settings.eliteStartTime;
@@ -69,6 +79,7 @@ namespace Murim.Combat
             if (navInstance.valid) navInstance.Remove();
             Physics.SyncTransforms();
             BuildNavMesh();
+            BuildFallbacks(map != null ? map.spawn.position : player.position);
         }
 
         /// <summary>지금 쓰는 단계 맵 (없으면 수련장: 높이 0 바닥에만 나온다)</summary>
@@ -102,8 +113,11 @@ namespace Murim.Combat
 
         void Update()
         {
-            if (Time.deltaTime <= 0f || !AutoSpawn) return;
-            Elapsed += Time.deltaTime;
+            if (Time.deltaTime <= 0f) return;
+            TrackReachable();
+            if (!AutoSpawn) return;
+            if (!GameUi.Modal && !GameUi.PanelOpen) Elapsed += Mathf.Min(Time.unscaledDeltaTime, 0.25f);
+            ScaledElapsed += Time.deltaTime;
             if (BossPhase) return;
 
             if (Elapsed >= nextEliteTime)
@@ -134,9 +148,13 @@ namespace Murim.Combat
 
         public bool FindSpawnPoint(out Vector3 point) => FindSpawnPoint(out point, settings.spawnDistanceMin, settings.spawnDistanceMax);
 
+        /// <summary>자동 점검용: 다음 n번의 위치 찾기를 일부러 실패시킨다 (예비 위치로 이어지는지 본다)</summary>
+        public int DebugFailSearches { get; set; }
+
         /// <summary>플레이어에서 dmin~dmax 떨어진 바닥 (담·누각 위 제외)</summary>
         public bool FindSpawnPoint(out Vector3 point, float dmin, float dmax)
         {
+            if (DebugFailSearches > 0) { DebugFailSearches--; point = default; return false; }
             for (int attempt = 0; attempt < 12; attempt++)
             {
                 Vector2 dir = Random.insideUnitCircle.normalized;
@@ -167,12 +185,115 @@ namespace Murim.Combat
             if (!Physics.Raycast(new Vector3(p.x, top, p.z), Vector3.down, out RaycastHit rh, navBounds.size.y + 20f, GameLayers.World, QueryTriggerInteraction.Ignore)) return false;
             if (rh.collider.GetComponentInParent<WalkFloor>() == null) return false;
             if (!NavMesh.SamplePosition(rh.point, out NavMeshHit hit, 1.0f, NavMesh.AllAreas) || Mathf.Abs(hit.position.y - rh.point.y) > 0.6f) return false;
-            // 끊긴 섬(지붕 위, 막힌 마당)에 나오면 다가오지 못한다
-            if (probePath == null) probePath = new NavMeshPath();
-            if (NavMesh.SamplePosition(player.position, out NavMeshHit ph, 4f, NavMesh.AllAreas)
-                && (!NavMesh.CalculatePath(hit.position, ph.position, NavMesh.AllAreas, probePath) || probePath.status != NavMeshPathStatus.PathComplete)) return false;
+            // 끊긴 섬(지붕 위, 막힌 마당)에 나오면 다가오지 못한다.
+            // 플레이어가 지붕·공중(경공)에 있으면 마지막으로 딛은 길찾기 바닥을 기준으로 본다
+            if (!PathTo(hit.position, PlayerGround())) return false;
             point = hit.position;
             return true;
+        }
+
+        bool PathTo(Vector3 from, Vector3 to)
+        {
+            if (probePath == null) probePath = new NavMeshPath();
+            return NavMesh.CalculatePath(from, to, NavMesh.AllAreas, probePath) && probePath.status == NavMeshPathStatus.PathComplete;
+        }
+
+        // ------------------------------------------------------------------ 플레이어가 마지막으로 딛은 길찾기 바닥 · 예비 위치
+        Vector3 reachable;
+        bool hasReachable;
+        float reachTimer;
+        readonly List<Vector3> fallbacks = new List<Vector3>();
+        /// <summary>이 맵에서 미리 확인해 둔 예비 등장 자리 (출발 자리와 길이 이어진 바닥)</summary>
+        public IReadOnlyList<Vector3> Fallbacks => fallbacks;
+        /// <summary>예비 자리를 쓴 횟수 (점검·측정)</summary>
+        public int FallbackUses { get; private set; }
+
+        /// <summary>플레이어 발밑 길찾기 바닥. 공중·지붕 위면 마지막으로 딛은 바닥</summary>
+        public Vector3 PlayerGround()
+        {
+            if (NavMesh.SamplePosition(player.position, out NavMeshHit h, 1.6f, NavMesh.AllAreas) && Mathf.Abs(h.position.y - player.position.y) < 1.4f) return h.position;
+            if (hasReachable) return reachable;
+            if (NavMesh.SamplePosition(player.position, out h, 4f, NavMesh.AllAreas)) return h.position;
+            return player.position;
+        }
+
+        void TrackReachable()
+        {
+            reachTimer -= Time.unscaledDeltaTime;
+            if (reachTimer > 0f || player == null) return;
+            reachTimer = 0.2f;
+            if (NavMesh.SamplePosition(player.position, out NavMeshHit h, 1.2f, NavMesh.AllAreas) && Mathf.Abs(h.position.y - player.position.y) < 1.2f)
+            {
+                reachable = h.position;
+                hasReachable = true;
+            }
+        }
+
+        /// <summary>맵을 바꿀 때: 맵 곳곳의 바닥 중 출발 자리와 길이 이어진 곳을 예비 자리로 적어 둔다</summary>
+        void BuildFallbacks(Vector3 home)
+        {
+            fallbacks.Clear();
+            hasReachable = NavMesh.SamplePosition(home, out NavMeshHit hh, 3f, NavMesh.AllAreas);
+            if (hasReachable) reachable = hh.position;
+            if (!hasReachable) return;
+            float w = areaMax.x - areaMin.x, d = areaMax.y - areaMin.y;
+            float step = Mathf.Max(6f, Mathf.Max(w, d) / 16f);
+            for (float x = areaMin.x + step * 0.5f; x < areaMax.x; x += step)
+                for (float z = areaMin.y + step * 0.5f; z < areaMax.y; z += step)
+                {
+                    Vector3 p = new Vector3(x, 0f, z);
+                    Vector3 q;
+                    if (Map != null)
+                    {
+                        float top = navBounds.max.y + 5f;
+                        if (!Physics.Raycast(new Vector3(x, top, z), Vector3.down, out RaycastHit rh, navBounds.size.y + 20f, GameLayers.World, QueryTriggerInteraction.Ignore)) continue;
+                        if (rh.collider.GetComponentInParent<WalkFloor>() == null) continue;
+                        if (!NavMesh.SamplePosition(rh.point, out NavMeshHit nh, 1.0f, NavMesh.AllAreas) || Mathf.Abs(nh.position.y - rh.point.y) > 0.6f) continue;
+                        q = nh.position;
+                    }
+                    else
+                    {
+                        if (!NavMesh.SamplePosition(p, out NavMeshHit nh, 1.2f, NavMesh.AllAreas) || nh.position.y > 0.5f) continue;
+                        q = nh.position;
+                    }
+                    if (PathTo(q, reachable)) fallbacks.Add(q);
+                }
+        }
+
+        /// <summary>
+        /// 예비 자리: 플레이어에서 dmin~dmax에 가까운 순으로, 지금 플레이어(또는 마지막으로 딛은 바닥)까지 길이 이어지는 곳.
+        /// 그래도 없으면 플레이어 발밑 바닥 둘레.
+        /// </summary>
+        public bool FallbackPoint(out Vector3 point, float dmin, float dmax)
+        {
+            Vector3 me = PlayerGround();
+            float want = (dmin + dmax) * 0.5f;
+            var order = new List<Vector3>(fallbacks);
+            order.Sort((a, b) => Score(a).CompareTo(Score(b)));
+            float Score(Vector3 a)
+            {
+                float dd = Vector2.Distance(new Vector2(a.x, a.z), new Vector2(me.x, me.z));
+                return dd < dmin * 0.5f ? 1e6f + dd : Mathf.Abs(dd - want);
+            }
+            int tries = 0;
+            foreach (var a in order)
+            {
+                if (++tries > 40) break;
+                if (!PathTo(a, me)) continue;
+                point = a;
+                FallbackUses++;
+                return true;
+            }
+            // 예비 자리도 막혔다: 발밑 바닥에서 몇 걸음 떨어진 곳
+            for (int k = 0; k < 16; k++)
+            {
+                float ang = k * 0.785f, r = 4f + (k / 8) * 3f;
+                Vector3 c = me + new Vector3(Mathf.Cos(ang) * r, 0f, Mathf.Sin(ang) * r);
+                if (NavMesh.SamplePosition(c, out NavMeshHit h, 2f, NavMesh.AllAreas) && PathTo(h.position, me)) { point = h.position; FallbackUses++; return true; }
+            }
+            point = me;
+            FallbackUses++;
+            return NavMesh.SamplePosition(me, out _, 1f, NavMesh.AllAreas);
         }
 
         /// <summary>자동 점검용: 맵에서 적이 나올 수 있는 곳 하나 (플레이어 거리 무관)</summary>
@@ -225,7 +346,7 @@ namespace Murim.Combat
         /// <summary>새 단계: 시간·처치 수를 처음부터</summary>
         public void ResetRun()
         {
-            Elapsed = 0f;
+            Elapsed = ScaledElapsed = 0f;
             Kills = EliteKills = 0;
             spawnBudget = 0f;
             nextEliteTime = settings.eliteStartTime;
@@ -233,7 +354,7 @@ namespace Murim.Combat
         }
 
         /// <summary>자동 점검용: 시간을 건너뛴다</summary>
-        public void DebugSetElapsed(float t) => Elapsed = t;
+        public void DebugSetElapsed(float t) { Elapsed = t; ScaledElapsed = t; }
 
         public void ClearAll()
         {
